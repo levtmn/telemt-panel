@@ -1,0 +1,9 @@
+#!/bin/sh
+# /usr/local/bin/mtpanel: run the panel CLI as the unprivileged mtpanel user (design 1.2).
+#
+# Run it as root (sudo mtpanel ...). The Python CLI refuses to start as uid 0, so the wrapper
+# drops privileges through a transient systemd service; root-owned -wal/-shm files can then
+# never appear in /var/lib/mtpanel. The master key is handed over as a credential.
+exec systemd-run --pipe --wait --quiet --collect -p User=mtpanel -p Group=mtpanel \
+  -p LoadCredential=master.key:/etc/mtpanel/master.key -p ReadWritePaths=/var/lib/mtpanel \
+  /opt/mtpanel/current/.venv/bin/python -m mtpanel.cli "$@"

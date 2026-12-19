@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pagination %}
+{% from "devices/_parts.html" import person, state_badge, ack %}
+{% block title %}Устройства{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/stats.css">
+{% endblock %}
+{% block content %}
+<header class="stats-head">
+  <h1 class="h3 mb-1">Устройства</h1>
+  <p class="stats-fresh{% if fresh.stale %} is-stale{% endif %}" role="status">{{ fresh.headline }}</p>
+</header>
+
+{% if ack_failure %}
+{#- The rejected form is re-opened in its row, but the episode may not be listed here (a closed one older than the list): say it on top too. -#}
+<div class="alert alert-danger" role="alert" id="ack-failure"><strong>Заметка не сохранена.</strong> {{ ack_failure.message }}</div>
+{% endif %}
+{% if fresh.warning %}
+<div class="alert alert-warning" role="alert">{{ fresh.warning }}</div>
+{% endif %}
+
+<aside class="alert alert-info stats-callout" aria-labelledby="h-how">
+  <h2 class="h6" id="h-how">Как считаются устройства</h2>
+  <ul class="mb-0">
+    <li>Устройство — это отдельный IP-адрес пользователя (IPv6 считается по сети /64), замеченный <strong>одновременно на всех нодах вместе</strong>.</li>
+    <li>Превышение лимита фиксируется, только если число устройств держится выше лимита <strong>не менее {{ sustain_minutes }} минут подряд</strong> («устойчивое» значение). Короткие всплески не считаются.</li>
+    <li>Подключения <strong>никогда не ограничиваются</strong>: превышение лишь отмечает пользователя и уведомляет вас.</li>
+    <li>Если опрос ноды не удался, число может оказаться заниженным: неудачный опрос может скрыть устройство, но не придумать лишнее.</li>
+  </ul>
+</aside>
+
+<div class="stats-chips" aria-label="Сводка">
+  <div class="stats-chip"><span class="stats-chip-count">{{ online_users }}</span><span class="stats-chip-label">{{ online_users|plural("пользователь", "пользователя", "пользователей") }} онлайн, {{ online_ips }} IP</span></div>
+  <div class="stats-chip stats-chip-danger"><span class="stats-chip-count">{{ over_users }}</span><span class="stats-chip-label">сейчас выше лимита</span></div>
+  <div class="stats-chip stats-chip-warning"><span class="stats-chip-count">{{ open_episodes|length }}</span><span class="stats-chip-label">{{ open_episodes|length|plural("открытое превышение", "открытых превышения", "открытых превышений") }}</span></div>
+  <div class="stats-chip"><span class="stats-chip-count">{{ closed_total }}</span><span class="stats-chip-label">закрыто за {{ closed_days }} дн.</span></div>
+</div>
+
+{#- 1. open episodes -#}
+<section class="card mb-3" id="open" aria-labelledby="h-open">
+  <div class="card-header" id="h-open">Открытые превышения</div>
+  {% if open_episodes %}
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 stats-stack">
+      <thead>
+        <tr>
+          <th scope="col">Пользователь</th>
+          <th scope="col" class="text-end">Лимит</th>
+          <th scope="col" class="text-end">Устройств (≥ {{ sustain_minutes }} мин)</th>
+          <th scope="col" class="text-end">Макс. в эпизоде</th>
+          <th scope="col">Начало</th>
+          <th scope="col">Длительность</th>
+          <th scope="col" class="text-end">IP сейчас</th>
+          <th scope="col">Отметка</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ep in open_episodes %}
+        <tr id="episode-{{ ep.id }}">
+          <td data-label="Пользователь" class="stats-cell-name">{{ person(ep.user_id, ep.username, ep.display_name, ep.user_link) }}</td>
+          <td data-label="Лимит" class="text-end">{{ ep.allowed }}</td>
+          <td data-label="Устройств (≥ {{ sustain_minutes }} мин)" class="text-end">
+            <span class="fw-semibold{% if ep.over_now %} text-danger-emphasis{% endif %}">{{ ep.sustained_now_text }}</span>
+          </td>
+          <td data-label="Максимум в эпизоде" class="text-end"><span class="fw-semibold">{{ ep.max_sustained }}</span></td>
+          <td data-label="Начало" class="nowrap">{{ ep.started_at|dt_msk }}</td>
+          <td data-label="Длительность" class="nowrap">{{ ep.duration_text }}</td>
+          <td data-label="IP сейчас" class="text-end">{{ ep.ip_now_text }}</td>
+          <td data-label="Отметка" class="stats-cell-ack">{{ ack(ep, csrf_token, return_to, note_max, ack_failure) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer small text-body-secondary">Эпизод закрывается сам, когда устойчивое число устройств час держится в пределах лимита. Отметка «принято» ничего не меняет в доступе пользователя.</div>
+  {% else %}
+  <div class="card-body stats-empty">
+    {% if fresh.no_data %}Пока нет данных: превышения появятся после первых опросов нод.{% else %}Открытых превышений нет.{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{#- 2. everyone online -#}
+<section class="card mb-3" id="online" aria-labelledby="h-online">
+  <div class="card-header" id="h-online">
+    {% if online_stale and online_since %}Были онлайн в последнем опросе{% else %}Все онлайн сейчас{% endif %}
+  </div>
+  <div class="card-body pb-2">
+    <form class="stats-filters" method="get" action="/devices#online">
+      <div class="stats-filter stats-filter-search">
+        <label class="form-label small mb-1" for="flt-q">Поиск</label>
+        <input class="form-control form-control-sm" id="flt-q" name="q" type="search" maxlength="100"
+               value="{{ query.q }}" placeholder="Логин или имя" autocomplete="off">
+      </div>
+      <div class="stats-filter">
+        <label class="form-label small mb-1" for="flt-category">Категория</label>
+        <select class="form-select form-select-sm" id="flt-category" name="category">
+          {% for value, text in category_options %}
+          <option value="{{ value }}"{% if value == query.category %} selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="stats-filter">
+        <label class="form-label small mb-1" for="flt-plan">Тариф</label>
+        <select class="form-select form-select-sm" id="flt-plan" name="plan">
+          {% for value, text in plan_options %}
+          <option value="{{ value }}"{% if value == (query.plan|string if query.plan else "") %} selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="stats-filter-actions">
+        <button class="btn btn-sm btn-primary" type="submit">Показать</button>
+        {% if query.filtered %}<a class="btn btn-sm stats-btn-quiet" href="/devices#online">Сбросить</a>{% endif %}
+      </div>
+    </form>
+  </div>
+  {% if online %}
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 stats-stack">
+      <thead>
+        <tr>
+          <th scope="col">Пользователь</th>
+          <th scope="col">Тариф</th>
+          <th scope="col" class="text-end">Лимит</th>
+          <th scope="col" class="text-end">Устройств (≥ {{ sustain_minutes }} мин)</th>
+          <th scope="col" class="text-end">IP сейчас</th>
+          <th scope="col">По нодам</th>
+          <th scope="col">Статус</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in online %}
+        <tr{% if row.state == "over" %} class="stats-row-over"{% endif %}>
+          <td data-label="Пользователь" class="stats-cell-name">{{ person(row.user_id, row.username, row.display_name, row.user_link) }}</td>
+          <td data-label="Тариф">{{ row.plan_name }}{% if row.category %}<div class="small text-body-secondary">{{ row.category }}</div>{% endif %}</td>
+          <td data-label="Лимит" class="text-end">{{ row.allowed_text }}</td>
+          <td data-label="Устройств (≥ {{ sustain_minutes }} мин)" class="text-end"><span class="fw-semibold">{{ row.sustained_text }}</span></td>
+          <td data-label="IP сейчас" class="text-end">{{ row.ip_count }}</td>
+          <td data-label="По нодам" class="small">{{ row.per_node_text }}</td>
+          <td data-label="Статус">{{ state_badge(row.badge_tone, row.badge_label) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer small text-body-secondary d-flex flex-wrap justify-content-between gap-2">
+    <span>Показаны {{ first }}–{{ last }} из {{ online_total }}{% if query.filtered %} (по фильтру){% endif %}. Сначала те, у кого устойчивое число устройств больше. «Считается» — окно в {{ sustain_minutes }} минут ещё заполняется (например, после перезапуска воркера).</span>
+  </div>
+  {% if pages > 1 %}
+  <div class="card-footer">{{ pagination(request, page, pages) }}</div>
+  {% endif %}
+  {% elif query.filtered %}
+  <div class="card-body stats-empty">По этому фильтру сейчас никого нет онлайн.</div>
+  {% elif fresh.no_data %}
+  <div class="card-body stats-empty">Пока нет данных: список появится после первых опросов нод.</div>
+  {% else %}
+  <div class="card-body stats-empty">В последнем опросе никого не было онлайн.</div>
+  {% endif %}
+</section>
+
+{#- 3. closed episodes -#}
+<section class="card mb-3" id="closed" aria-labelledby="h-closed">
+  <div class="card-header" id="h-closed">Закрытые превышения за {{ closed_days }} дн.</div>
+  {% if closed_episodes %}
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 stats-stack">
+      <thead>
+        <tr>
+          <th scope="col">Пользователь</th>
+          <th scope="col" class="text-end">Лимит</th>
+          <th scope="col" class="text-end">Максимум</th>
+          <th scope="col">Начало</th>
+          <th scope="col">Конец</th>
+          <th scope="col">Длительность</th>
+          <th scope="col">Отметка</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ep in closed_episodes %}
+        <tr id="episode-{{ ep.id }}">
+          <td data-label="Пользователь" class="stats-cell-name">{{ person(ep.user_id, ep.username, ep.display_name, ep.user_link) }}</td>
+          <td data-label="Лимит" class="text-end">{{ ep.allowed }}</td>
+          <td data-label="Максимум" class="text-end"><span class="fw-semibold">{{ ep.max_sustained }}</span></td>
+          <td data-label="Начало" class="nowrap">{{ ep.started_at|dt_msk }}</td>
+          <td data-label="Конец" class="nowrap">{{ ep.ended_at|dt_msk }}{% if ep.closed_at != ep.ended_at %}<div class="small text-body-secondary">закрыт {{ ep.closed_at|dt_msk }}</div>{% endif %}</td>
+          <td data-label="Длительность" class="nowrap">{{ ep.duration_text }}</td>
+          <td data-label="Отметка" class="stats-cell-ack">{{ ack(ep, csrf_token, return_to, note_max, ack_failure) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer small text-body-secondary">
+    «Конец» и «Длительность» — до момента, когда число устройств вернулось в пределы лимита; эпизод закрывается, когда оно держится в пределах лимита ещё час (это время указано под «Концом»).
+    {% if closed_total > closed_episodes|length %}Показаны последние {{ closed_episodes|length }} из {{ closed_total }}.{% endif %}
+  </div>
+  {% else %}
+  <div class="card-body stats-empty">За {{ closed_days }} дн. закрытых превышений нет.</div>
+  {% endif %}
+</section>
+{% endblock %}

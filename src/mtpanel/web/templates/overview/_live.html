@@ -1,0 +1,220 @@
+{#- The live blocks of the Overview. Embedded in the page and returned alone by GET /overview/live
+    (htmx replaces this whole element every 30 s), so it needs nothing but `live` and `now`: no
+    request, no CSRF token, no flash messages. Every number is paired with the age of its data. -#}
+{% set online = live.online %}
+{% set stale_data = (not online.fresh) or (not live.worker.alive) %}
+<div id="ops-live" class="ops-live" data-ops-live
+     hx-get="/overview/live" hx-trigger="every 30s, ops:refresh" hx-swap="outerHTML">
+  {% if not live.worker.alive %}
+  <div class="alert alert-danger ops-banner" role="alert" id="worker-banner">
+    <strong>Воркер не отвечает: данные могут быть устаревшими.</strong>
+    {{ live.worker.detail }}
+    Воркер опрашивает серверы и пишет статистику; пока он не отвечает, числа ниже не обновляются.
+  </div>
+  {% endif %}
+  <div class="alert alert-warning ops-banner" role="status" data-ops-error hidden>
+    Не удалось обновить блоки. Показаны данные предыдущего обновления; следующая попытка через 30 секунд.
+  </div>
+
+  <div class="ops-grid">
+    <section class="card ops-panel" aria-labelledby="h-online">
+      <div class="card-header">
+        <h2 id="h-online">Сейчас онлайн</h2>
+        {% if online.has_data %}
+        <span class="ops-age">данные от {{ online.clock_text }}, {{ online.age_text }}</span>
+        {% endif %}
+      </div>
+      <div class="card-body ops-online">
+        {% if not online.has_data %}
+        <div class="ops-empty">
+          Данных пока нет: воркер ещё не записал ни одного снимка. Числа появятся после первого
+          опроса серверов.
+        </div>
+        {% else %}
+        {% if stale_data %}
+        <div class="ops-note-warn mb-2" role="status">
+          Внимание: данные устарели.
+          {% if not online.fresh %}
+          Последний снимок от {{ online.clock_text }} ({{ online.age_text }}), поэтому «сейчас» не показывается.
+          {% else %}
+          Воркер не подаёт сигналов, а последний снимок от {{ online.clock_text }} ({{ online.age_text }}).
+          {% endif %}
+        </div>
+        {% endif %}
+        <div class="ops-tiles">
+          <div class="ops-tile">
+            <span class="ops-tile-num">{% if online.fresh %}{{ online.users }}{% else %}—{% endif %}</span>
+            <span class="ops-tile-label">{{ online.users|plural("пользователь", "пользователя", "пользователей") if online.fresh else "пользователей" }}</span>
+          </div>
+          <div class="ops-tile">
+            <span class="ops-tile-num">{% if online.fresh %}{{ online.ips }}{% else %}—{% endif %}</span>
+            <span class="ops-tile-label">{{ online.ips|plural("IP-адрес", "IP-адреса", "IP-адресов") if online.fresh else "IP-адресов" }}</span>
+          </div>
+          <div class="ops-tile">
+            <span class="ops-tile-num">{% if online.fresh and online.connections is not none %}{{ online.connections }}{% else %}—{% endif %}</span>
+            <span class="ops-tile-label">{{ online.connections|plural("соединение", "соединения", "соединений") if online.fresh and online.connections is not none else "соединений" }}</span>
+          </div>
+        </div>
+        {% if online.fresh %}
+        {% if online.lower_bound %}
+        <p class="ops-note-warn">Часть серверов не ответила на последних опросах, поэтому числа могут быть занижены.</p>
+        {% endif %}
+        {% if online.no_nodes %}
+        <div class="ops-empty">Нет серверов, которые опрашивает воркер.</div>
+        {% else %}
+        <ul class="ops-list" aria-label="По серверам">
+          {% for row in online.per_node %}
+          <li>
+            <span class="ops-item-main"><a href="/servers/{{ row.id }}">{{ row.name }}</a></span>
+            <span class="ops-nowrap">{{ row.users }} {{ row.users|plural("пользователь", "пользователя", "пользователей") }} · {{ row.ips }} IP</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if online.connections is not none %}
+        <p class="ops-note">Соединения считаются по полному опросу, он идёт раз в 5 минут.</p>
+        {% endif %}
+        {% endif %}
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="card ops-panel" aria-labelledby="h-devices">
+      <div class="card-header">
+        <h2 id="h-devices">Устройства</h2>
+        <a class="small" href="/devices">Все превышения</a>
+      </div>
+      <div class="card-body">
+        {% set devices = live.devices %}
+        {% if devices.open_count == 0 %}
+        <div class="ops-empty">Открытых превышений числа устройств нет.</div>
+        {% else %}
+        <p class="mb-2">Открыто превышений: <span class="sys-strong">{{ devices.open_count }}</span></p>
+        <table class="ops-mini">
+          <thead>
+            <tr>
+              <th scope="col">Пользователь</th>
+              <th scope="col" class="ops-num">Можно</th>
+              <th scope="col" class="ops-num">Сейчас</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in devices.rows %}
+            <tr>
+              <td class="ops-wrap">
+                {% if row.linkable %}<a href="/users/{{ row.user_id }}">{{ row.display_name }}</a>{% else %}{{ row.display_name }} <span class="ops-muted">(удалён)</span>{% endif %}
+                <div class="ops-small ops-muted"><span class="mono">{{ row.username }}</span> · <span title="{{ row.started_at|dt_msk }}">{{ row.since_age }}</span></div>
+              </td>
+              <td class="ops-num">{{ row.allowed }}</td>
+              <td class="ops-num">{% if row.sustained_now is not none %}{{ row.sustained_now }}{% else %}—{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if devices.more %}
+        <p class="ops-link-row mb-0"><a href="/devices">и ещё {{ devices.more }}</a></p>
+        {% endif %}
+        <p class="ops-note">Под именем: когда началось превышение. «Сейчас» — устойчивое число устройств (держится не меньше времени из настройки «Устройства»), прочерк, если пользователь не в сети. Соединения не ограничиваются: пользователь только отмечается.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="card ops-panel" aria-labelledby="h-alerts">
+      <div class="card-header">
+        <h2 id="h-alerts">Оповещения</h2>
+        <a class="small" href="/alerts">Все оповещения</a>
+      </div>
+      <div class="card-body">
+        {% set alerts = live.alerts %}
+        <div class="ops-severity-row">
+          <a class="badge text-bg-{{ 'danger' if alerts.critical else 'secondary' }}" href="/alerts?severity=critical&amp;state=firing">Критичные: {{ alerts.critical }}</a>
+          <a class="badge text-bg-{{ 'warning' if alerts.warning else 'secondary' }}" href="/alerts?severity=warning&amp;state=firing">Предупреждения: {{ alerts.warning }}</a>
+          <a class="badge text-bg-{{ 'info' if alerts.info else 'secondary' }}" href="/alerts?severity=info&amp;state=firing">Информация: {{ alerts.info }}</a>
+        </div>
+        {% if alerts.firing == 0 %}
+        <div class="ops-empty">Активных оповещений нет.</div>
+        {% else %}
+        <ul class="ops-list">
+          {% for alert in alerts.newest %}
+          <li>
+            <span class="ops-item-main">
+              <span class="badge text-bg-{{ alert.severity_tone }}">{{ alert.severity_label }}</span>
+              <a href="/alerts#alert-{{ alert.id }}">{{ alert.title }}</a>
+              {% if alert.acknowledged %}<span class="badge text-bg-secondary">подтверждено</span>{% endif %}
+              {% if alert.muted %}<span class="badge text-bg-secondary">заглушено</span>{% endif %}
+            </span>
+            <span class="ops-age ops-nowrap">{{ alert.since_age }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if alerts.firing > alerts.newest|length %}
+        <p class="ops-link-row mb-0"><a href="/alerts">и ещё {{ alerts.firing - alerts.newest|length }}</a></p>
+        {% endif %}
+        {% endif %}
+        {% if alerts.pending %}
+        <p class="ops-note">Ещё {{ alerts.pending }}: условие выполняется, но срок наблюдения не прошёл.</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  <section class="card ops-panel mt-3" aria-labelledby="h-servers">
+    <div class="card-header">
+      <h2 id="h-servers">Серверы</h2>
+      <a class="small" href="/servers">Все серверы</a>
+    </div>
+    <div class="card-body">
+      {% if live.nodes %}
+      <div class="ops-node-grid">
+        {% for node in live.nodes %}
+        <article class="ops-node ops-node-{{ node.level }}" aria-label="Сервер {{ node.name }}">
+          <div class="ops-node-head">
+            <a class="ops-node-name" href="/servers/{{ node.id }}">{{ node.name }}</a>
+            <span class="badge text-bg-{{ node.status_tone }}">{{ node.status_label }}</span>
+            <span class="badge ops-badge-outline">{{ node.mode_label }}</span>
+            {% if node.maintenance %}<span class="badge text-bg-info">обслуживание</span>{% endif %}
+          </div>
+          {% if node.polling_note %}<p class="ops-note-warn mb-2">{{ node.polling_note }}</p>{% endif %}
+          <dl class="ops-facts">
+            <dt>Версия telemt</dt>
+            <dd>{% if node.version %}<span class="mono">{{ node.version }}</span>{% else %}—{% endif %}</dd>
+            <dt>Работает</dt>
+            <dd>{% if node.uptime %}{{ node.uptime }}{% else %}—{% endif %}</dd>
+            <dt>Часы</dt>
+            <dd>
+              {% if node.skew_text %}
+              <span{% if node.skew_tone %} class="ops-tone-{{ node.skew_tone }}"{% endif %}>{{ node.skew_text }}</span>
+              {% if node.skew_tone %}<span class="ops-small ops-tone-{{ node.skew_tone }}">расхождение</span>{% endif %}
+              {% else %}—{% endif %}
+            </dd>
+            <dt>Последний опрос</dt>
+            <dd>
+              {% if node.fast_at is not none %}
+              <span{% if node.fast_tone %} class="ops-tone-{{ node.fast_tone }}"{% endif %}>{{ node.fast_age }}</span>
+              <span class="ops-small ops-muted">({{ node.fast_at|dt_msk }})</span>
+              {% elif node.never_polled %}
+              <span class="ops-muted">ещё не опрашивался</span>
+              {% else %}—{% endif %}
+            </dd>
+            <dt>Полный опрос</dt>
+            <dd>{% if node.full_age %}{{ node.full_age }}{% else %}—{% endif %}</dd>
+            <dt>Сбоев подряд</dt>
+            <dd><span{% if node.streak_tone %} class="ops-tone-{{ node.streak_tone }}"{% endif %}>{{ node.streak }}</span></dd>
+            <dt>Последняя ошибка</dt>
+            <dd>
+              {% if node.error_label %}{{ node.error_label }} <span class="mono ops-small ops-muted">{{ node.error_code }}</span>{% else %}нет{% endif %}
+            </dd>
+            <dt>Онлайн</dt>
+            <dd>
+              {% if node.online_users is not none %}{{ node.online_users }} {{ node.online_users|plural("пользователь", "пользователя", "пользователей") }} · {{ node.online_ips }} IP{% else %}—{% endif %}
+            </dd>
+          </dl>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="ops-empty">Серверов пока нет. Добавьте первый в разделе <a href="/servers">«Серверы»</a>.</div>
+      {% endif %}
+    </div>
+  </section>
+</div>

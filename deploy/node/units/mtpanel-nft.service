@@ -1,0 +1,12 @@
+# Managed by mtpanel-node install-unit; local edits are overwritten.
+[Unit]
+Description=mtpanel node firewall table (inet mtpanel)
+Before=telemt.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/mtpanel-node/nft.conf
+
+[Install]
+WantedBy=multi-user.target

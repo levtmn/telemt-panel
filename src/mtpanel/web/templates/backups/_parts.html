@@ -1,0 +1,20 @@
+{#- Shared bits of the system screens (imported by audit, backups and overview). -#}
+
+{#- A moment in Moscow time as two no-break chunks ("05.10.2026" "23:59 МСК") with a plain space
+    between them: the cell may wrap there when the table is tight, never inside a chunk. One
+    element, so a phone card (a flex row) treats it as a single value. A missing moment prints an
+    em dash. -#}
+{% macro when(ts) -%}
+{%- if ts is none -%}—{%- else -%}
+{%- set parts = (ts|dt_msk).split(" ", 1) -%}
+<span class="sys-when"><span class="sys-chunk">{{ parts[0] }}</span> <span class="sys-chunk">{{ parts[1] }}</span></span>
+{%- endif -%}
+{%- endmacro %}
+
+{#- The expiry ("05.10.2026 (23:59 МСК)") in two no-break chunks, wrapping between them. -#}
+{% macro expiry(ts) -%}
+{%- set parts = (ts|expiry_ru).split(" ", 1) -%}
+{%- if parts|length > 1 -%}
+<span class="sys-when"><span class="sys-chunk">{{ parts[0] }}</span> <span class="sys-chunk">{{ parts[1] }}</span></span>
+{%- else -%}{{ parts[0] }}{%- endif -%}
+{%- endmacro %}

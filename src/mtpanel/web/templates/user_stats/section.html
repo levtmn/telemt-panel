@@ -1,0 +1,154 @@
+{#- The statistics fragment of the user card (route: web/routes/user_stats.py). Not a page: it is
+    swapped into the card by htmx and has no layout, flash area or navigation. -#}
+{% from "devices/_parts.html" import state_badge, ack %}
+{% from "user_stats/_chart.html" import chart_box, period_switch %}
+<div class="stats-fragment">
+  <p class="stats-fresh{% if fresh.stale %} is-stale{% endif %}" role="status">{{ fresh.headline }}</p>
+  {% if fresh.warning %}<div class="alert alert-warning py-2" role="alert">{{ fresh.warning }}</div>{% endif %}
+
+  <div class="row g-3 mb-3">
+    <div class="col-lg-6">
+      <section class="stats-block h-100" aria-labelledby="h-live">
+        <h3 class="h6" id="h-live">Сейчас</h3>
+        <p class="mb-2">{{ live.headline }} {% if live.kind in ("online", "stale", "offline", "offline_stale") %}{{ state_badge(live.badge_tone, live.badge_label) }}{% endif %}</p>
+        {% if live.kind in ("online", "stale") %}
+        <dl class="stats-dl">
+          <dt>Устройств (≥ {{ sustain_minutes }} мин) / лимит</dt><dd><strong>{{ live.sustained_line }}</strong></dd>
+          <dt>IP сейчас</dt><dd>{{ live.ip_count }}</dd>
+          <dt>По нодам</dt>
+          <dd>{% for name, count in live.nodes %}{{ name }}: {{ count }}{% if not loop.last %} · {% endif %}{% else %}—{% endfor %}</dd>
+          {% if live.connections is not none %}<dt>Соединений</dt><dd>{{ live.connections }}</dd>{% endif %}
+          <dt>Замечено</dt><dd>{{ live.seen_text }}</dd>
+          <dt>Адреса</dt>
+          <dd class="stats-ips">
+            {% for key, where in live.ips %}<div><span class="mono">{{ key }}</span> <span class="text-body-secondary">({{ where }})</span></div>{% endfor %}
+            {% if live.ips_more %}<div class="text-body-secondary">и ещё {{ live.ips_more }}</div>{% endif %}
+          </dd>
+        </dl>
+        <p class="small text-body-secondary mb-0">«Устройств (≥ {{ sustain_minutes }} мин)» — число устройств, державшееся не менее {{ sustain_minutes }} минут; именно оно сравнивается с лимитом. Подключения не ограничиваются.</p>
+        {% else %}
+        <p class="small text-body-secondary mb-0">Лимит устройств: {{ live.allowed_text }}.</p>
+        {% endif %}
+      </section>
+    </div>
+    <div class="col-lg-6">
+      <section class="stats-block h-100" aria-labelledby="h-today">
+        <h3 class="h6" id="h-today">Сегодня, {{ today.day_label }}</h3>
+        {% if today.has_row %}
+        <dl class="stats-dl">
+          <dt>Пик IP одновременно</dt><dd>{{ today.max_instant }}</dd>
+          <dt>Макс. устойчиво</dt><dd><strong>{{ today.max_sustained }}</strong> при лимите {{ today.allowed_text }}</dd>
+          {% if today.over_text %}<dt>Выше лимита</dt><dd class="text-danger-emphasis">{{ today.over_text }}</dd>{% endif %}
+          <dt>В сети</dt><dd>{{ today.active_text }}</dd>
+          <dt>Трафик</dt><dd>{{ today.bytes|bytes_ru }}</dd>
+        </dl>
+        {% if today.partial_text %}<p class="small stats-note-warn mb-2">{{ today.partial_text }}.</p>{% endif %}
+        {% if today.nodes %}
+        <div class="table-responsive">
+          <table class="table table-sm mb-0 stats-stack">
+            <thead><tr><th scope="col">Нода</th><th scope="col" class="text-end">Трафик</th><th scope="col" class="text-end">Макс. IP</th><th scope="col" class="text-end">В сети</th></tr></thead>
+            <tbody>
+              {% for n in today.nodes %}
+              <tr><td data-label="Нода" class="stats-cell-name fw-semibold">{{ n.name }}</td><td data-label="Трафик" class="text-end">{{ n.bytes|bytes_ru }}</td><td data-label="Макс. IP" class="text-end">{{ n.max_ips }}</td><td data-label="В сети" class="text-end">{{ n.active_text }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% else %}
+        <p class="text-body-secondary mb-0">Сегодня данных по пользователю нет: он не был в сети или опрос ещё не записал его.</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+
+  <section class="stats-block mb-3" aria-labelledby="h-dev-chart">
+    <div class="stats-block-head">
+      <h3 class="h6 mb-0" id="h-dev-chart">Устройства</h3>
+      {{ period_switch("chart-devices", device_periods_urls, "Период графика устройств") }}
+    </div>
+    {{ chart_box("chart-devices", "line", device_periods_urls[0][2], "Число устройств (IP одновременно) во времени", 220, "За период устройств не было, либо опрос ещё не писал данные.") }}
+    <p class="small text-body-secondary mt-2 mb-0">
+      Число разных IP в каждую минуту. Нулевая линия — устройств не было или опрос не работал (это не видно задним числом).
+      Оранжевая линия — участки неполного опроса: реальное число могло быть больше. Лимит — по текущему тарифу, он сравнивается с устойчивым значением, а не с каждой минутой.
+    </p>
+  </section>
+
+  <section class="stats-block mb-3" aria-labelledby="h-tr-chart">
+    <div class="stats-block-head">
+      <h3 class="h6 mb-0" id="h-tr-chart">Трафик</h3>
+      {{ period_switch("chart-user-traffic", traffic_periods_urls, "Период графика трафика") }}
+    </div>
+    {{ chart_box("chart-user-traffic", "bars", traffic_periods_urls[0][2], "Трафик пользователя по дням", 220, "За период нет данных о трафике.") }}
+    <p class="small text-body-secondary mt-2 mb-0">Пропуск — день без данных, а не нулевой трафик. Точка у оси — в этот день опрос был неполным, трафик мог быть занижен.</p>
+  </section>
+
+  <section class="stats-block mb-3" aria-labelledby="h-episodes">
+    <h3 class="h6" id="h-episodes">Превышения лимита устройств</h3>
+    {% if episodes %}
+    <div class="table-responsive">
+      <table class="table table-sm mb-0 stats-stack">
+        <thead>
+          <tr>
+            <th scope="col">Начало</th><th scope="col">Конец</th><th scope="col">Длительность</th>
+            <th scope="col" class="text-end">Лимит</th><th scope="col" class="text-end">Максимум</th><th scope="col">Отметка</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ep in episodes %}
+          <tr id="episode-{{ ep.id }}">
+            <td data-label="Начало" class="nowrap">{{ ep.started_at|dt_msk }}</td>
+            <td data-label="Конец" class="nowrap">{% if ep.is_open %}<span class="badge text-bg-danger">идёт</span>{% else %}{{ ep.ended_at|dt_msk }}{% if ep.closed_at != ep.ended_at %}<div class="small text-body-secondary">закрыт {{ ep.closed_at|dt_msk }}</div>{% endif %}{% endif %}</td>
+            <td data-label="Длительность" class="nowrap">{{ ep.duration_text }}</td>
+            <td data-label="Лимит" class="text-end">{{ ep.allowed }}</td>
+            <td data-label="Максимум" class="text-end"><span class="fw-semibold">{{ ep.max_sustained }}</span></td>
+            <td data-label="Отметка" class="stats-cell-ack">{{ ack(ep, csrf_token, return_to, note_max, ack_failure) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if episodes|length >= 20 %}<p class="small text-body-secondary mt-2 mb-0">Показаны последние 20 эпизодов. Все открытые: <a href="/devices#open">«Устройства»</a>.</p>{% endif %}
+    {% else %}
+    <p class="text-body-secondary mb-0">Превышений лимита у пользователя не было.</p>
+    {% endif %}
+  </section>
+
+  <section class="stats-block" aria-labelledby="h-ips">
+    <h3 class="h6" id="h-ips">Адреса за {{ ip_days }} дн. по нодам</h3>
+    {% if ip_groups %}
+    {% for group in ip_groups %}
+    <h4 class="h6 stats-node-title">{{ group.node_name }}</h4>
+    <div class="table-responsive mb-3">
+      <table class="table table-sm mb-0 stats-stack">
+        <thead>
+          <tr>
+            <th scope="col">Адрес</th><th scope="col">Впервые</th><th scope="col">Последний раз</th>
+            <th scope="col" class="text-end">Время онлайн</th><th scope="col">Также у пользователей</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in group.rows %}
+          <tr>
+            <td data-label="Адрес"><span class="stats-cell-body"><span class="mono break-all">{{ row.ip }}</span>{% if row.key_note %}<span class="small text-body-secondary mono break-all d-block">{{ row.key_note }}</span>{% endif %}</span></td>
+            <td data-label="Впервые" class="nowrap">{{ row.first_seen|dt_msk }}</td>
+            <td data-label="Последний раз" class="nowrap">{{ row.last_seen|dt_msk }}</td>
+            <td data-label="Время онлайн" class="text-end"><span class="stats-cell-body">{{ row.minutes_text }}{% if row.intervals > 1 %} <span class="small text-body-secondary">({{ row.intervals }} {{ row.intervals|plural("заход", "захода", "заходов") }})</span>{% endif %}</span></td>
+            <td data-label="Также у пользователей"><span class="stats-cell-body">
+              {% if row.others %}
+              {% for other in row.others %}{% if not other.deleted %}<a href="/users/{{ other.user_id }}">{{ other.username }}</a>{% else %}<span>{{ other.username }}</span> <span class="small text-body-secondary">(удалён)</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if row.others_more %} <span class="text-body-secondary">и ещё {{ row.others_more }}</span>{% endif %}
+              {% else %}—{% endif %}
+            </span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endfor %}
+    {% if ip_total > ip_shown %}<p class="small text-body-secondary mb-2">Показаны {{ ip_shown }} адресов из {{ ip_total }}, самые свежие.</p>{% endif %}
+    <p class="small text-body-secondary mb-0">Общий адрес не обязательно означает одного человека: домашний или мобильный NAT, офис и VPN дают совпадения у разных людей. «Время онлайн» — сумма минут, когда адрес был виден.</p>
+    {% else %}
+    <p class="text-body-secondary mb-0">За {{ ip_days }} дн. адресов этого пользователя в статистике нет.</p>
+    {% endif %}
+  </section>
+</div>

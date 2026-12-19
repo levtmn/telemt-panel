@@ -1,0 +1,26 @@
+config.toml
+users_meta.json
+notification_log.jsonl
+/backups/
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# v2
+*.db
+*.db-wal
+*.db-shm
+/var/
+/data/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+dist/
+*.egg-info/
+verify-report-*.txt
+.test-chunks/
+.test-chunks.log

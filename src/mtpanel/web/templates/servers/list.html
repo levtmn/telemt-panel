@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "servers/_parts.html" import observe_banner, node_status_badge, mode_badge, mode_note %}
+{% block title %}Серверы{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+  <h1 class="h3 mb-0">Серверы</h1>
+  <div class="d-flex gap-2">
+    {% if show_all %}<a class="btn cat-btn-quiet" href="/servers">Скрыть выведенные</a>{% else %}<a class="btn cat-btn-quiet" href="/servers?all=1">Показать выведенные из эксплуатации</a>{% endif %}
+    <a class="btn btn-primary" href="/servers/new">Добавить сервер</a>
+  </div>
+</div>
+{{ observe_banner(observe_text) }}
+<p class="text-body-secondary cat-lead">
+  Реестр серверов с telemt. {{ mode_note("observe") }} Опрос и статистика работают: состояние серверов, трафик и устройства смотрите в разделах «Обзор», «Трафик» и «Устройства». Установка telemt на сервер из панели пока не реализована.
+</p>
+
+{% if items %}
+<div class="cat-table-wrap">
+  <table class="table table-hover align-middle cat-table">
+    <thead>
+      <tr>
+        <th scope="col">Сервер</th>
+        <th scope="col">Состояние</th>
+        <th scope="col">Адреса</th>
+        <th scope="col">Порты</th>
+        <th scope="col">SNI-домен</th>
+        <th scope="col">Версия telemt</th>
+        <th scope="col">Последний опрос</th>
+        <th scope="col" class="text-end">Точек входа</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      {% set node = item.node %}
+      <tr id="node-{{ node.id }}"{% if node.status in ("paused", "removed") %} class="cat-row-muted"{% endif %}>
+        <td class="cat-cell-title" data-label="Сервер">
+          <a class="cat-title" href="/servers/{{ node.id }}">{{ node.name }}</a>
+        </td>
+        <td class="cat-nowrap" data-label="Состояние"><span class="cat-badges">{{ node_status_badge(node.status) }} {{ mode_badge(node.mode) }}</span></td>
+        <td class="mono cat-nowrap" data-label="Адреса">
+          <div class="cat-stack">
+            <div>{{ node.public_ipv4 }}</div>
+            {% if node.public_ipv6 %}<div class="cat-sub">{{ node.public_ipv6 }}</div>{% endif %}
+            <div class="cat-sub">AWG {{ node.awg_ip }}</div>
+          </div>
+        </td>
+        <td class="cat-nowrap" data-label="Порты">
+          <div class="cat-stack">
+            <div>прокси {{ node.listen_port }}</div>
+            <div class="cat-sub">зеркало {{ node.mirror_listen_port }}</div>
+          </div>
+        </td>
+        <td data-label="SNI-домен"><div class="mono cat-host cat-host-narrow">{{ node.tls_domain }}</div></td>
+        <td data-label="Версия telemt">{{ node.telemt_version or "—" }}</td>
+        <td data-label="Последний опрос">{% if item.last_poll_at %}{{ item.last_poll_at|dt_msk }}{% else %}—{% endif %}</td>
+        <td class="text-end" data-label="Точек входа">
+          {% if item.entry_count %}
+          <a href="/servers/{{ node.id }}#entry-points">{{ item.entry_count }}</a>
+          {% else %}
+          <span class="text-body-secondary">0</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card">
+  <div class="card-body text-center py-5">
+    <p class="mb-3">Серверов пока нет.</p>
+    <a class="btn btn-primary" href="/servers/new">Добавить первый сервер</a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

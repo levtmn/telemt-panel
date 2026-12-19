@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% block title %}Конфигурация · {{ node.name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/provision.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/servers/{{ node.id }}/provision">← Сервер «{{ node.name }}»</a></nav>
+<h1 class="h4">Обновление конфигурации: {{ node.name }}</h1>
+{% if error %}
+<div class="alert alert-danger" role="alert" id="prov-config-error">{{ error }}</div>
+{% elif preview %}
+<p>Ниже разница между применённой и новой конфигурацией. Секреты скрыты.</p>
+{% if not preview.changed %}
+<div class="alert alert-info" role="status" id="prov-config-same">Конфигурация сервера уже совпадает с применённой: менять нечего.</div>
+{% else %}
+<pre class="prov-diff" id="prov-diff" tabindex="0" aria-label="Разница конфигураций">{{ preview.diff or "(новая конфигурация совпадает по тексту; отличается только состав зеркал)" }}</pre>
+{% if preview.mirrors_changed %}<p class="small text-body-secondary">Изменились зеркала: будет также применён файрвол.</p>{% endif %}
+<div class="alert alert-warning" role="note">Рестарт оборвёт соединения на ноде на несколько секунд. Если нода не поднимется, прежняя конфигурация будет возвращена автоматически.</div>
+{% if can_apply %}
+<form method="post" action="/servers/{{ node.id }}/provision/config" id="prov-config-form">
+  {{ csrf_input(csrf_token) }}
+  <input type="hidden" name="diff_sha" value="{{ preview.diff_sha }}">
+  <button class="btn btn-primary" type="submit" data-confirm="Применить конфигурацию? Нода перезапустится.">Применить и перезапустить</button>
+</form>
+{% else %}
+<p class="text-body-secondary">В текущем состоянии сервера применить конфигурацию нельзя.</p>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

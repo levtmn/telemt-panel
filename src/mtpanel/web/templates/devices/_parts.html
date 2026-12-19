@@ -1,0 +1,47 @@
+{#- Small pieces of the Devices page and of the user card's statistics section.
+    Macros do not see the page context: pass what they need. -#}
+{% from "_macros.html" import csrf_input %}
+
+{#- A user cell: the name links to the card unless the user is deleted (the card answers 404). -#}
+{% macro person(user_id, username, display_name, link) -%}
+<div class="stats-person">
+  {% if link %}
+  <a class="stats-person-name" href="/users/{{ user_id }}">{{ display_name or username }}</a>
+  {% else %}
+  <span class="stats-person-name">{{ display_name or username }}</span>
+  <span class="badge text-bg-dark">удалён</span>
+  {% endif %}
+  <div class="mono text-body-secondary stats-person-login">{{ username }}</div>
+</div>
+{%- endmacro %}
+
+{% macro state_badge(tone, label) -%}
+<span class="badge text-bg-{{ tone }}">{{ label }}</span>
+{%- endmacro %}
+
+{#- "Принять к сведению" / note form of one episode. `failure` is the rejected form (or none). -#}
+{% macro ack(ep, csrf_token, return_to, note_max, failure) %}
+{% set failed = failure is not none and failure.episode_id == ep.id %}
+<div class="stats-ack-state">
+  {% if ep.acknowledged_at %}
+  <span class="badge text-bg-success">принято</span>
+  <span class="small text-body-secondary">{{ ep.acknowledged_at|dt_msk }}</span>
+  {% else %}
+  <span class="small text-body-secondary">не принято</span>
+  {% endif %}
+  {% if ep.note %}<div class="stats-note-text">{{ ep.note }}</div>{% endif %}
+</div>
+<details class="stats-ack"{% if failed %} open{% endif %}>
+  <summary>{% if ep.acknowledged_at %}Изменить заметку{% else %}Принять к сведению{% endif %}</summary>
+  <form method="post" action="/devices/episodes/{{ ep.id }}/ack">
+    {{ csrf_input(csrf_token) }}
+    <input type="hidden" name="next" value="{{ return_to }}">
+    <label class="form-label small mb-1" for="ack-note-{{ ep.id }}">Заметка (необязательно)</label>
+    <textarea class="form-control form-control-sm{% if failed %} is-invalid{% endif %}"
+              id="ack-note-{{ ep.id }}" name="note" rows="2" maxlength="{{ note_max }}"
+              {%- if failed %} aria-invalid="true" aria-describedby="ack-err-{{ ep.id }}"{% endif %}>{{ failure.note if failed else (ep.note or "") }}</textarea>
+    {% if failed %}<div class="invalid-feedback d-block" id="ack-err-{{ ep.id }}">{{ failure.message }}</div>{% endif %}
+    <button class="btn btn-sm btn-primary mt-2" type="submit">{% if ep.acknowledged_at %}Сохранить{% else %}Принять{% endif %}</button>
+  </form>
+</details>
+{% endmacro %}

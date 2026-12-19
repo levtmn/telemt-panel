@@ -1,0 +1,336 @@
+/* Styles of the billing screens (renewal, expiry, payment ledger, payment card, card fragment).
+   Bootstrap's variables (--bs-*) carry the light and dark palettes, so nothing here hard-codes a
+   colour. CSP is style-src 'self': no inline styles, only classes from this file. */
+
+.billing-form-card {
+  max-width: 44rem;
+}
+
+.billing-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 1rem;
+}
+
+.billing-form-grid .billing-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 575.98px) {
+  .billing-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.billing-fieldset {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem 0.25rem;
+  margin-bottom: 1rem;
+}
+
+.billing-fieldset > legend {
+  float: none;
+  width: auto;
+  padding: 0 0.4rem;
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+/* the "считать от сегодня" hint */
+.billing-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--bs-info-border-subtle);
+  border-radius: 0.5rem;
+  background: var(--bs-info-bg-subtle);
+  color: var(--bs-info-text-emphasis);
+}
+
+/* what the renewal will do */
+.billing-preview {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--bs-border-color);
+  border-left: 4px solid var(--bs-primary);
+  border-radius: 0.5rem;
+  background: var(--bs-tertiary-bg);
+}
+
+.billing-preview h2 {
+  margin-bottom: 0.5rem;
+}
+
+.billing-preview dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.3rem 1rem;
+  margin: 0;
+}
+
+.billing-preview dt {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.billing-preview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.billing-warn {
+  color: var(--bs-warning-text-emphasis);
+  font-weight: 600;
+}
+
+.billing-bad {
+  color: var(--bs-danger-text-emphasis);
+  font-weight: 600;
+}
+
+@media (max-width: 575.98px) {
+  .billing-preview dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .billing-preview dt {
+    margin-top: 0.4rem;
+    font-size: 0.85rem;
+  }
+}
+
+.billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* The three action buttons of the user card */
+.billing-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+/* --- ledger ------------------------------------------------------------------------------- */
+.billing-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.billing-filter-search {
+  grid-column: span 2;
+}
+
+.billing-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 575.98px) {
+  .billing-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .billing-filter-search,
+  .billing-filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+.billing-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-size: 0.9rem;
+}
+
+.billing-table th {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.billing-table th:first-child,
+.billing-table td:first-child {
+  padding-left: 1rem;
+}
+
+.billing-table th:last-child,
+.billing-table td:last-child {
+  padding-right: 1rem;
+}
+
+.billing-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.billing-voided .billing-amount {
+  text-decoration: line-through;
+  color: var(--bs-secondary-color);
+}
+
+.billing-note {
+  max-width: 22rem;
+  overflow-wrap: anywhere;
+}
+
+.billing-user {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+a.billing-user:hover {
+  text-decoration: underline;
+}
+
+.billing-login {
+  color: var(--bs-secondary-color);
+  overflow-wrap: anywhere;
+}
+
+/* Phones: every row of a billing table becomes a small block, column titles from data-label. */
+@media (max-width: 767.98px) {
+  .billing-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .billing-stack,
+  .billing-stack tbody,
+  .billing-stack tr,
+  .billing-stack td {
+    display: block;
+    width: 100%;
+  }
+
+  .billing-stack tr {
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--bs-border-color);
+  }
+
+  .billing-stack tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .billing-stack td,
+  .billing-stack td:first-child,
+  .billing-stack td:last-child {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.2rem 0;
+    border: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .billing-stack td::before {
+    content: attr(data-label);
+    flex: 0 0 6.5rem;
+    text-align: left;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+  }
+
+  .billing-stack > :not(caption) > * > * {
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .billing-stack td.nowrap {
+    white-space: normal;
+  }
+}
+
+.billing-empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--bs-secondary-color);
+}
+
+/* --- payment card ------------------------------------------------------------------------- */
+.billing-dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+
+.billing-dl dt {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.billing-dl dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.billing-pre {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 575.98px) {
+  .billing-dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .billing-dl dt {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+  }
+}
+
+/* --- fragment of the user card ---------------------------------------------------------------- */
+.billing-fragment h3 {
+  margin-bottom: 0.5rem;
+}
+
+.billing-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.billing-fact-label {
+  color: var(--bs-secondary-color);
+  margin-right: 0.35rem;
+}
+
+.billing-period-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.billing-period-list > li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.billing-period-list > li:last-child {
+  border-bottom: 0;
+}
+
+.billing-rolled-back {
+  color: var(--bs-secondary-color);
+}

@@ -1,0 +1,31 @@
+{#- The latest jobs of a server. Embedded in the page and returned alone by
+    GET /servers/<id>/provision/jobs (htmx replaces this whole element). It needs only `v` and `now`:
+    no request, no CSRF token, no flash messages. A step is the last completed idempotent step. -#}
+<section class="card mb-4 prov-jobs" id="prov-jobs" aria-labelledby="prov-jobs-title"
+         hx-get="/servers/{{ v.node.id }}/provision/jobs" hx-trigger="every {{ '3s' if v.busy else '20s' }}" hx-swap="outerHTML">
+  <div class="card-header d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+    <h2 class="h6 mb-0" id="prov-jobs-title">Задачи на сервере</h2>
+    {% if v.busy %}<span class="badge text-bg-primary" id="prov-busy">выполняется</span>{% endif %}
+  </div>
+  {% if v.jobs %}
+  <ul class="list-group list-group-flush">
+    {% for j in v.jobs %}
+    <li class="list-group-item prov-job" id="prov-job-{{ j.id }}">
+      <div class="d-flex flex-wrap align-items-baseline gap-2">
+        <a href="/servers/{{ v.node.id }}/provision/jobs/{{ j.id }}" class="fw-semibold">{{ j.kind_label }} №{{ j.id }}</a>
+        <span class="badge text-bg-{{ j.tone }}">{{ j.status_label }}</span>
+        {% if j.step and j.status in ('running', 'queued') %}<span class="prov-step">шаг: {{ j.step }}</span>{% endif %}
+        <span class="prov-when ms-md-auto">{{ j.created_at|dt_msk }}</span>
+      </div>
+      {% if j.error_text %}<p class="prov-error mb-1 mt-2" role="status">{{ j.error_text }}</p>{% endif %}
+      {% if j.log_lines %}
+      <pre class="prov-log mb-0 mt-2" aria-label="Журнал задачи {{ j.id }}">{% for line in j.log_lines %}{{ line }}
+{% endfor %}</pre>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="card-body text-body-secondary">Задач пока не было.</div>
+  {% endif %}
+</section>

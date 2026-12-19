@@ -1,0 +1,69 @@
+# telemt-panel probe intake (design 1.2, 9.3): own uid, no master key, no database.
+#
+# - Listens on 0.0.0.0:8081; nftables lets only awg0 from the probe address reach the port.
+# - Exchanges data with the worker through files only (inbox/ and targets/).
+# - No BindsTo=/Requires= on awg-quick: the unit must start without the tunnel.
+# - Skipped (not failed) until the probe token hash is provisioned, so a fresh install does
+#   not crash-loop before the probe exists.
+# - Ordered after nftables.service so the port is never open before the firewall is loaded.
+
+[Unit]
+Description=telemt-panel probe ingest (no database, no master key)
+Documentation=https://github.com/levtmn/telemt-panel
+After=network.target nftables.service
+ConditionPathExists=/etc/mtpanel/probe-token.sha256
+StartLimitIntervalSec=0
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Service]
+Type=simple
+User=mtpanel-ingest
+Group=mtpanel-ingest
+WorkingDirectory=/opt/mtpanel/current
+Environment=MTPANEL_CONFIG=/etc/mtpanel/mtpanel.toml
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredential=probe-token:/etc/mtpanel/probe-token.sha256
+ExecStart=/opt/mtpanel/current/.venv/bin/uvicorn mtpanel.ingest.app:create_app --factory --host 0.0.0.0 --port 8081 --no-access-log
+# OnFailure= alone never fires here: with Restart=always and StartLimitIntervalSec=0 the unit
+# never reaches the "failed" state. This helper asks the notifier to alert when a run ends
+# in anything but a clean stop (see notify-if-failed.sh); "-" ignores its own failure and
+# "+" runs it as root outside the sandbox.
+ExecStopPost=-+/opt/mtpanel/current/deploy/control/notify-if-failed.sh %n
+ReadWritePaths=/var/lib/mtpanel-ingest/inbox
+ReadOnlyPaths=/var/lib/mtpanel-ingest/targets
+InaccessiblePaths=/var/lib/mtpanel
+# Only web and worker may hold the master key (design 1.2, 11.5). The file is root:0400, which
+# a root unit could still read, so it is hidden from every other unit at the mount level too.
+InaccessiblePaths=-/etc/mtpanel/master.key
+Restart=always
+RestartSec=5
+MemoryMax=150M
+
+# Shared hardening list (design 1.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0027
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+
+# Extra hardening that is compatible with every mtpanel unit
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

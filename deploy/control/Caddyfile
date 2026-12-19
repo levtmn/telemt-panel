@@ -1,0 +1,38 @@
+# telemt-panel Caddyfile (design 11.1). TEMPLATE: render it with render.sh.
+#
+#   PANEL_HOST  the admin DNS name, e.g. admin.example.com
+#   EGRESS_IP   the owner's OpenVPN egress address (single IPv4, becomes a /32)
+#
+# Needs a Caddy build with the DNS provider module (xcaddy ... --with
+# github.com/caddy-dns/cloudflare). The DNS-01 token is read from the environment
+# (caddy.env, 0600 root, wired in by systemd/caddy.service.d/mtpanel.conf) and never appears
+# in this file. Replace "cloudflare" if another provider hosts the zone.
+#
+# No trusted_proxies anywhere: Caddy then overwrites X-Forwarded-For with the TCP peer address,
+# which is the value the panel's allowlist middleware relies on.
+{
+	admin unix//run/caddy/admin.sock
+}
+
+<PANEL_HOST> {
+	@deny not remote_ip <EGRESS_IP>/32
+	abort @deny
+
+	tls {
+		dns cloudflare {env.DNS_API_TOKEN}
+		# To delegate the challenge to another zone through a CNAME on _acme-challenge,
+		# uncomment and set the zone the token is valid for:
+		# dns_challenge_override_domain acme.example.net
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+
+	request_body {
+		max_size 12MB
+	}
+
+	reverse_proxy unix//run/mtpanel-web/web.sock
+}

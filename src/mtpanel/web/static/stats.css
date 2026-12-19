@@ -1,0 +1,616 @@
+/* Styles of the statistics screens: Devices, Traffic and the statistics section of the user card,
+   and of the charts drawn by charts.js (uPlot).
+
+   Bootstrap's variables (--bs-*) carry the page palette in both themes; this file adds the chart
+   palette. CSP is style-src 'self': no inline styles anywhere, only classes from this file.
+
+   Chart colours (--chart-1..8) are the validated categorical palette, stepped separately for the
+   dark surface (never an automatic flip). Slot order is the colour-blind-safety mechanism: series
+   keep their slot, a ninth series is never invented. Three light slots (3, 4, 5) are under 3:1 on
+   white, so every chart also has a legend, a tooltip and a table of its numbers. */
+
+:root {
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-5: #e87ba4;
+  --chart-6: #008300;
+  --chart-7: #6250d6;
+  --chart-8: #e34948;
+  --chart-grid: #e1e0d9;
+  --chart-axis: #6b6a66;
+  --chart-ink: #1f2328;
+  --chart-surface: #ffffff;
+  --chart-warn: #b45309;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-bs-theme="light"]) {
+    --chart-1: #3987e5;
+    --chart-2: #d95926;
+    --chart-3: #199e70;
+    --chart-4: #c98500;
+    --chart-5: #d55181;
+    --chart-6: #008300;
+    --chart-7: #9085e9;
+    --chart-8: #e66767;
+    --chart-grid: #373c42;
+    --chart-axis: #a6a49d;
+    --chart-ink: #e6edf3;
+    --chart-surface: #212529;
+    --chart-warn: #fab219;
+  }
+}
+
+[data-bs-theme="dark"] {
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+  --chart-6: #008300;
+  --chart-7: #9085e9;
+  --chart-8: #e66767;
+  --chart-grid: #373c42;
+  --chart-axis: #a6a49d;
+  --chart-ink: #e6edf3;
+  --chart-surface: #212529;
+  --chart-warn: #fab219;
+}
+
+.stats-slot-1 { --slot: var(--chart-1); }
+.stats-slot-2 { --slot: var(--chart-2); }
+.stats-slot-3 { --slot: var(--chart-3); }
+.stats-slot-4 { --slot: var(--chart-4); }
+.stats-slot-5 { --slot: var(--chart-5); }
+.stats-slot-6 { --slot: var(--chart-6); }
+.stats-slot-7 { --slot: var(--chart-7); }
+.stats-slot-8 { --slot: var(--chart-8); }
+
+/* A quiet button that keeps its contrast in both themes. */
+.stats-btn-quiet {
+  --bs-btn-color: var(--bs-body-color);
+  --bs-btn-border-color: var(--bs-border-color);
+  --bs-btn-hover-color: var(--bs-body-color);
+  --bs-btn-hover-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-border-color: var(--bs-secondary-color);
+  --bs-btn-active-color: var(--bs-body-color);
+  --bs-btn-active-bg: var(--bs-primary-bg-subtle);
+  --bs-btn-active-border-color: var(--bs-primary-border-subtle);
+}
+
+/* --- page head and notes ---------------------------------------------------------------------- */
+.stats-head {
+  margin-bottom: 0.75rem;
+}
+
+.stats-fresh {
+  margin: 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.9rem;
+}
+
+.stats-fresh.is-stale {
+  color: var(--chart-warn);
+  font-weight: 600;
+}
+
+.stats-callout ul {
+  padding-left: 1.1rem;
+}
+
+.stats-callout li + li {
+  margin-top: 0.2rem;
+}
+
+.stats-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: var(--bs-secondary-color);
+}
+
+.stats-note {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.stats-note-warn {
+  color: var(--chart-warn);
+}
+
+.stats-note-text {
+  margin-top: 0.25rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+
+/* --- summary chips ---------------------------------------------------------------------------- */
+.stats-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.stats-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--bs-border-color);
+  border-left: 4px solid var(--bs-primary);
+  border-radius: 0.5rem;
+  background: var(--bs-body-bg);
+  line-height: 1.3;
+}
+
+.stats-chip-danger { border-left-color: var(--bs-danger); }
+.stats-chip-warning { border-left-color: var(--bs-warning); }
+
+.stats-chip-count {
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-chip-label {
+  font-size: 0.9rem;
+  color: var(--bs-secondary-color);
+}
+
+/* --- people in tables ------------------------------------------------------------------------- */
+.stats-person-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.stats-person-login {
+  overflow-wrap: anywhere;
+}
+
+.stats-row-over > td {
+  background-color: var(--bs-danger-bg-subtle);
+}
+
+/* the default link blue is 3.4:1 on the pink of an over-limit row: use the emphasis colour */
+.stats-row-over > td a:not(.btn) {
+  color: var(--bs-danger-text-emphasis);
+  text-decoration: underline;
+}
+
+/* --- acknowledging ---------------------------------------------------------------------------- */
+.stats-ack {
+  margin-top: 0.35rem;
+  min-width: 9rem;
+}
+
+.stats-ack > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--bs-link-color);
+}
+
+.stats-ack > form {
+  margin-top: 0.4rem;
+}
+
+/* --- filters ---------------------------------------------------------------------------------- */
+.stats-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.stats-filter-search {
+  grid-column: span 2;
+}
+
+.stats-filter-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 575.98px) {
+  .stats-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stats-filter-search {
+    grid-column: auto;
+  }
+}
+
+/* --- period switches and blocks ------------------------------------------------------------- */
+.stats-periods-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.stats-period-range {
+  margin-left: 0.4rem;
+}
+
+.stats-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.stats-block {
+  min-width: 0;
+}
+
+.stats-fragment .row > div > .stats-block {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+}
+
+.stats-dl {
+  display: grid;
+  grid-template-columns: minmax(10rem, 45%) minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.stats-dl dt {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.stats-dl dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+  .stats-dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .stats-dl dd {
+    margin-bottom: 0.4rem;
+  }
+}
+
+.stats-node-title {
+  margin: 0.75rem 0 0.4rem;
+  font-weight: 600;
+}
+
+.stats-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.stats-share .progress {
+  flex: 0 1 5rem;
+  height: 0.45rem;
+  min-width: 2.5rem;
+}
+
+.stats-share span {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* --- tables: cards on a phone ----------------------------------------------------------------- */
+.stats-stack th {
+  font-weight: 600;
+}
+
+/* A server name is free text: in a table cell it must wrap, not widen the table. */
+.stats-stack td[data-label="По нодам"],
+.stats-stack td[data-label="Нода"],
+.stats-table th {
+  overflow-wrap: anywhere;
+}
+
+.stats-cell-name {
+  min-width: 12rem;
+}
+
+/* a cell whose content is several inline pieces stays one flex item in the phone card layout */
+.stats-cell-body {
+  display: inline-block;
+  min-width: 0;
+}
+
+@media (max-width: 767.98px) {
+  .stats-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .stats-stack,
+  .stats-stack tbody,
+  .stats-stack tr,
+  .stats-stack td {
+    display: block;
+    width: 100%;
+  }
+
+  .stats-stack tbody {
+    padding: 0.75rem;
+  }
+
+  .stats-stack tr {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+    background: var(--bs-body-bg);
+  }
+
+  .stats-stack > :not(caption) > * > * {
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .stats-stack td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: right;
+  }
+
+  .stats-stack td::before {
+    content: attr(data-label);
+    flex: 0 0 38%;
+    text-align: left;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+  }
+
+  .stats-stack td .stats-cell-body {
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .stats-stack td.stats-cell-name {
+    display: block;
+    text-align: left;
+    padding-bottom: 0.45rem;
+    margin-bottom: 0.2rem;
+    border-bottom: 1px solid var(--bs-border-color);
+  }
+
+  .stats-stack td.stats-cell-name::before,
+  .stats-stack td.stats-cell-ack::before {
+    content: none;
+  }
+
+  .stats-stack td.stats-cell-ack {
+    display: block;
+    text-align: left;
+  }
+
+  .stats-stack td.nowrap {
+    white-space: normal;
+  }
+
+  .stats-row-over {
+    border-color: var(--bs-danger-border-subtle);
+  }
+}
+
+/* --- charts ----------------------------------------------------------------------------------- */
+.stats-chart {
+  min-width: 0;
+}
+
+.stats-plot {
+  position: relative;
+  min-height: 8rem;
+  max-width: 100%;
+  color: var(--bs-body-color);
+}
+
+.stats-plot-host {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.stats-plot.is-loading .stats-plot-host {
+  opacity: 0.55;
+}
+
+.stats-plot .uplot {
+  width: 100%;
+}
+
+.stats-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  min-height: 8rem;
+  padding: 1rem;
+  text-align: center;
+  color: var(--bs-secondary-color);
+}
+
+.stats-state[hidden] {
+  display: none;
+}
+
+.stats-state-error {
+  color: var(--bs-danger-text-emphasis);
+}
+
+.stats-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.35rem 0.25rem 0;
+  font-size: 0.85rem;
+  color: var(--bs-body-color);
+}
+
+.stats-legend[hidden] {
+  display: none;
+}
+
+.stats-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.stats-legend-item > span:last-child {
+  /* a long node name without spaces must wrap, not widen the page */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stats-key {
+  display: inline-block;
+  flex: none;
+  background: var(--slot, var(--chart-1));
+}
+
+.stats-key-box {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+}
+
+.stats-key-line {
+  width: 1rem;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.stats-key-dashed {
+  height: 0;
+  background: transparent;
+  border-top: 2px dashed var(--slot, var(--chart-1));
+  border-radius: 0;
+}
+
+.stats-key-limit {
+  --slot: var(--chart-ink);
+}
+
+.stats-key-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--chart-warn);
+}
+
+.stats-tip {
+  position: absolute;
+  z-index: 5;
+  min-width: 11rem;
+  max-width: 18rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.4rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.stats-tip[hidden] {
+  display: none;
+}
+
+.stats-tip-head {
+  margin-bottom: 0.25rem;
+  color: var(--bs-secondary-color);
+}
+
+.stats-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.stats-tip-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-tip-label {
+  color: var(--bs-secondary-color);
+  overflow-wrap: anywhere;
+}
+
+.stats-tip-total {
+  margin-top: 0.2rem;
+  padding-top: 0.2rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.stats-details {
+  margin-top: 0.5rem;
+}
+
+.stats-details > summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--bs-link-color);
+}
+
+.stats-table-wrap {
+  max-height: 22rem;
+  margin-top: 0.5rem;
+  overflow: auto;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.4rem;
+}
+
+.stats-table-wrap > p {
+  padding: 0.5rem 0.75rem;
+}
+
+.stats-table {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-table th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stats-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bs-tertiary-bg);
+  /* the columns are servers: a long name wraps (the row headers, the dates, stay on one line) */
+  white-space: normal;
+}
+
+@media print {
+  .stats-details[open] .stats-table-wrap {
+    max-height: none;
+  }
+}

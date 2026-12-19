@@ -1,0 +1,15 @@
+# Hourly backup (design 13.1). Persistent=true catches up a run missed while the VM was off.
+
+[Unit]
+Description=telemt-panel hourly backup
+Documentation=https://github.com/levtmn/telemt-panel
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+AccuracySec=1min
+Unit=mtpanel-backup.service
+
+[Install]
+WantedBy=timers.target

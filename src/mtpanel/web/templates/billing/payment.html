@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, textarea_field %}
+{% from "billing/_parts.html" import general_errors, status_pill %}
+{% block title %}Платёж №{{ p.id }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/users.css">
+<link rel="stylesheet" href="/static/billing.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/payments">← Платежи</a></nav>
+<header class="users-head">
+  <div class="users-head-name">
+    <h1 class="h3 mb-1">Платёж №{{ p.id }}</h1>
+    <div class="text-body-secondary">{{ p.date_text }}</div>
+  </div>
+  <div class="users-head-status">{{ status_pill(p.status_tone, p.status_text) }}</div>
+</header>
+
+{% if not can_void %}{{ general_errors(void_form.general) }}{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <section class="card h-100" aria-labelledby="h-payment">
+      <div class="card-header" id="h-payment">Платёж</div>
+      <div class="card-body">
+        <dl class="billing-dl">
+          <dt>Пользователь</dt>
+          <dd>
+            {% if user_href %}<a href="{{ user_href }}">{{ p.display_name }}</a>{% else %}{{ p.display_name }} <span class="badge text-bg-dark">удалён</span>{% endif %}
+            <span class="mono text-body-secondary">({{ p.username }})</span>
+            · <a href="{{ ledger_href }}">все платежи пользователя</a>
+          </dd>
+          <dt>Сумма</dt>
+          <dd><strong class="billing-amount">{{ p.amount_text }}</strong></dd>
+          <dt>Способ</dt><dd>{{ p.method_text }}</dd>
+          <dt>Дата оплаты</dt><dd>{{ p.date_text }}</dd>
+          <dt>Источник</dt><dd>{{ p.source_text }}</dd>
+          <dt>Тариф</dt><dd>{{ p.plan_name }}</dd>
+          <dt>Кто платил</dt><dd>{{ p.payer_note or "—" }}</dd>
+          <dt>Комментарий</dt><dd class="billing-pre">{{ p.comment or "—" }}</dd>
+          <dt>Записан</dt><dd>{{ p.created_text }}</dd>
+          {% if p.verified_text %}<dt>Проведён</dt><dd>{{ p.verified_text }}</dd>{% endif %}
+          {% if p.status == "void" %}
+          <dt>Аннулирован</dt><dd>{{ p.void_text or "—" }}</dd>
+          <dt>Причина</dt><dd class="billing-pre">{{ p.void_reason or "—" }}</dd>
+          {% endif %}
+        </dl>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-lg-5">
+    <section class="card h-100" aria-labelledby="h-term">
+      <div class="card-header" id="h-term">Срок, который дал платёж</div>
+      <div class="card-body">
+        {% if period %}
+        <dl class="billing-dl">
+          <dt>Было</dt><dd>{{ period.prev_text }}</dd>
+          <dt>Стало</dt><dd>{{ period.new_text }}</dd>
+          {% if period.plan_text %}<dt>Тариф</dt><dd>{{ period.plan_text }}</dd>{% endif %}
+          <dt>Считали от</dt><dd>{{ period.base_text }}</dd>
+          <dt>Когда</dt><dd>{{ period.when_text }}, {{ period.who }}</dd>
+          {% if period.rolled_back %}<dt>Состояние</dt><dd>откачено</dd>{% endif %}
+        </dl>
+        {% if in_force %}
+        <p class="small mt-3 mb-0 {% if p.status == 'void' %}billing-warn text-warning-emphasis{% else %}text-body-secondary{% endif %}">
+          Этот срок сейчас действует у пользователя.{% if p.status == "void" %} Платёж аннулирован, но срок не сокращён: при необходимости измените его вручную.{% endif %}
+        </p>
+        {% else %}
+        <p class="small mt-3 mb-0 text-body-secondary">Позднее срок пользователя менялся: этот срок уже заменён.</p>
+        {% endif %}
+        {% else %}
+        <p class="mb-0 text-body-secondary">К платежу не привязан срок (предоплата или платёж без продления).</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+
+{% if can_void %}
+<section class="card border-danger mb-3" aria-labelledby="h-void">
+  <div class="card-header text-danger" id="h-void">Аннулировать платёж</div>
+  <div class="card-body">
+    {{ general_errors(void_form.general) }}
+    <p class="small">
+      Платёж останется в журнале со статусом «Аннулирован». <strong>Срок пользователя при этом не изменится</strong>:
+      если доступ тоже нужно сократить, сделайте это отдельно через «Изменить срок».
+    </p>
+    <form method="post" action="/payments/{{ p.id }}/void">
+      {{ csrf_input(csrf_token) }}
+      {{ textarea_field("comment", "Причина (обязательно)", value=void_form.values.get("comment", ""),
+                        error=void_form.errors.get("comment"), rows=2, maxlength=500) }}
+      <button class="btn btn-danger" type="submit" data-confirm="Аннулировать платёж №{{ p.id }}?">Аннулировать</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="/static/users.js" defer></script>
+{% endblock %}

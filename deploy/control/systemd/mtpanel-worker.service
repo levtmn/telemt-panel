@@ -1,0 +1,63 @@
+# telemt-panel worker (design 1.2, 1.3): the only process that talks to nodes or SSH.
+#
+# - A single instance (fcntl lock /run/mtpanel/worker.lock), Type=notify with a watchdog.
+# - The admin bot (aiogram long polling) runs inside this process.
+# - Reads probe results from the ingest inbox and publishes targets.json for the ingest service.
+
+[Unit]
+Description=telemt-panel worker (pollers, reconciler, expiry, outbox, SSH jobs, admin bot)
+Documentation=https://github.com/levtmn/telemt-panel
+After=network.target
+StartLimitIntervalSec=0
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+WatchdogSec=60
+User=mtpanel
+Group=mtpanel
+WorkingDirectory=/opt/mtpanel/current
+Environment=MTPANEL_CONFIG=/etc/mtpanel/mtpanel.toml
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredential=master.key:/etc/mtpanel/master.key
+ExecStart=/opt/mtpanel/current/.venv/bin/python -m mtpanel.worker
+# OnFailure= alone never fires here: with Restart=always and StartLimitIntervalSec=0 the unit
+# never reaches the "failed" state. This helper asks the notifier to alert when a run ends
+# in anything but a clean stop (see notify-if-failed.sh); "-" ignores its own failure and
+# "+" runs it as root outside the sandbox.
+ExecStopPost=-+/opt/mtpanel/current/deploy/control/notify-if-failed.sh %n
+ReadWritePaths=/var/lib/mtpanel /run/mtpanel /var/lib/mtpanel-ingest/inbox /var/lib/mtpanel-ingest/targets
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+MemoryMax=600M
+
+# Shared hardening list (design 1.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0027
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+
+# Extra hardening that is compatible with every mtpanel unit
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

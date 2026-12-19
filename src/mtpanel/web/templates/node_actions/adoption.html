@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% block title %}Приём ноды · {{ node.name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/provision.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/servers/{{ node.id }}/provision">← Сервер «{{ node.name }}»</a></nav>
+<h1 class="h4">Приём работающей ноды: {{ node.name }}</h1>
+{% if not legacy %}
+<div class="alert alert-info" role="status">Этот сервер уже установлен панелью: принимать нечего.</div>
+{% elif not prefill %}
+<div class="alert alert-info" role="status" id="prov-adoption-empty">Данные из конфигурации ноды ещё не прочитаны: запустите «Проверить» на странице сервера.</div>
+{% else %}
+{% for w in prefill.warnings %}<div class="alert alert-warning" role="note">{{ w }}</div>{% endfor %}
+<p>Значения прочитаны из конфигурации работающей ноды. Проверьте их и сохраните: они станут настройками сервера в панели. Ключ API при этом не читается.</p>
+<form method="post" action="/servers/{{ node.id }}/provision/adoption" id="prov-adoption-form">
+  {{ csrf_input(csrf_token) }}
+  {% set vals = prefill.values %}
+  <div class="row g-3">
+    <div class="col-md-6"><label class="form-label" for="f-public_ipv4">Публичный IPv4</label>
+      <input class="form-control" id="f-public_ipv4" name="public_ipv4" value="{{ vals.get('public_ipv4', node.public_ipv4) }}" maxlength="45"></div>
+    <div class="col-md-6"><label class="form-label" for="f-tls_domain">SNI-домен</label>
+      <input class="form-control" id="f-tls_domain" name="tls_domain" value="{{ vals.get('tls_domain', node.tls_domain) }}" maxlength="253"></div>
+    <div class="col-6 col-md-3"><label class="form-label" for="f-listen_port">Порт прокси</label>
+      <input class="form-control" id="f-listen_port" name="listen_port" inputmode="numeric" value="{{ vals.get('listen_port', node.listen_port) }}"></div>
+    <div class="col-6 col-md-3"><label class="form-label" for="f-mirror_listen_port">Порт зеркала</label>
+      <input class="form-control" id="f-mirror_listen_port" name="mirror_listen_port" inputmode="numeric" value="{{ vals.get('mirror_listen_port', node.mirror_listen_port) }}"></div>
+    <div class="col-6 col-md-3"><label class="form-label" for="f-api_port">Порт API</label>
+      <input class="form-control" id="f-api_port" name="api_port" inputmode="numeric" value="{{ vals.get('api_port', node.api_port) }}"></div>
+    <div class="col-6 col-md-3"><label class="form-label" for="f-max_connections">Лимит соединений</label>
+      <input class="form-control" id="f-max_connections" name="max_connections" inputmode="numeric" value="{{ vals.get('max_connections', node.max_connections) }}"></div>
+    <div class="col-6 col-md-3"><label class="form-label" for="f-client_mss">MSS клиента</label>
+      <input class="form-control" id="f-client_mss" name="client_mss" value="{{ vals.get('client_mss', node.client_mss or '') }}" maxlength="32"></div>
+    <div class="col-6 col-md-3"><label class="form-label" for="f-use_middle_proxy">Middle-proxy</label>
+      <select class="form-select" id="f-use_middle_proxy" name="use_middle_proxy">
+        <option value="1"{% if vals.get('use_middle_proxy', node.use_middle_proxy) %} selected{% endif %}>включён</option>
+        <option value="0"{% if not vals.get('use_middle_proxy', node.use_middle_proxy) %} selected{% endif %}>выключен</option>
+      </select></div>
+  </div>
+  <button class="btn btn-primary mt-3" type="submit">Сохранить данные сервера</button>
+</form>
+{% endif %}
+{% endblock %}

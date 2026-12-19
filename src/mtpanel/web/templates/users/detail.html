@@ -1,0 +1,423 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, textarea_field, checkbox_field, status_badge %}
+{% from "users/_parts.html" import observe_banner, expiry_badge, no_data, category_field, general_errors, confirm_checkbox %}
+{% block title %}{{ row.display_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/users.css">
+<link rel="stylesheet" href="/static/vendor/uPlot.min.css">
+<link rel="stylesheet" href="/static/stats.css">
+<link rel="stylesheet" href="/static/billing.css">
+{% endblock %}
+{% block content %}
+{% set base = "/users/" ~ row.id %}
+<nav class="mb-2"><a href="/users">← Пользователи</a></nav>
+
+<header class="users-head">
+  <div class="users-head-name">
+    <h1 class="h3 mb-1">{{ row.display_name }}</h1>
+    <div class="mono text-body-secondary">{{ row.username }}</div>
+  </div>
+  <div class="users-head-status">
+    {{ status_badge(status_key) }}
+    {% if reason_text %}<div class="small text-body-secondary">Причина: {{ reason_text }}</div>{% endif %}
+  </div>
+</header>
+
+<nav class="users-jump" aria-label="Разделы карточки">
+  <a href="#links">Ссылки</a>
+  <a href="#actions">Действия</a>
+  <a href="#history">История</a>
+  <a href="#audit">Журнал</a>
+  <a href="#danger">Опасная зона</a>
+</nav>
+
+{{ observe_banner(observe_text) }}
+
+{% if open_form %}
+<div class="alert alert-danger" role="alert" id="action-error">
+  <strong>Действие «{{ failed_title }}» не выполнено.</strong>
+  {% for message in failed_messages %}{{ message }} {% endfor %}
+  <a class="alert-link" href="#form-{{ open_form }}">Перейти к форме</a>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <section class="card h-100" aria-labelledby="h-summary">
+      <div class="card-header" id="h-summary">Сводка</div>
+      <div class="card-body">
+        <dl class="users-dl">
+          <dt>Тариф</dt>
+          <dd>
+            {{ row.plan_name or "—" }}{% if plan_kind and plan_kind|lower != (row.plan_name or "")|lower %} <span class="text-body-secondary">({{ plan_kind }})</span>{% endif %}
+          </dd>
+          <dt>Лимит устройств</dt>
+          <dd>{{ devices_text }}</dd>
+          <dt>Срок</dt>
+          <dd>
+            {% if row.expires_at %}{{ row.expires_at|expiry_ru }}{% endif %}
+            {{ expiry_badge(expiry) }}
+            {% if row.expiry_nonstandard %}
+            <div class="small text-body-secondary">Срок задан не на 23:59 (импорт). Его можно привести к 23:59 МСК той же даты.</div>
+            {% if normalize_date %}
+            <form class="mt-1" method="post" action="{{ base }}/expiry">
+              {{ csrf_input(csrf_token) }}
+              <input type="hidden" name="expires_on" value="{{ normalize_date }}">
+              <input type="hidden" name="confirm_past" value="1">
+              <button class="btn btn-sm users-btn-quiet" type="submit"
+                      data-confirm="Привести срок к 23:59 МСК той же даты?">Привести к 23:59 МСК</button>
+            </form>
+            {% endif %}
+            {% endif %}
+          </dd>
+          <dt>Категория</dt>
+          <dd>{{ row.category or "—" }}</dd>
+          <dt>E-mail</dt>
+          <dd class="break-all">{{ row.email or "—" }}</dd>
+          <dt>Уведомления</dt>
+          <dd>
+            E-mail: {{ "да" if row.notify_email else "нет" }};
+            Telegram: {{ "да" if row.notify_telegram else "нет" }}
+          </dd>
+          <dt>Telegram</dt>
+          <dd id="telegram-summary">
+            {% if telegram %}
+            <span class="mono">{{ telegram.id }}</span>, привязан {{ telegram.linked_at|dt_msk if telegram.linked_at else "—" }};
+            {{ telegram.state }}{% if telegram.seen_at %}, последнее сообщение боту {{ telegram.seen_at|dt_msk }}{% endif %}
+            {% else %}не привязан{% endif %}
+          </dd>
+          <dt>Секрет</dt>
+          <dd>
+            {% if secret_rotated_at %}сменён {{ secret_rotated_at|dt_msk }}{% else %}не менялся{% endif %}
+          </dd>
+          <dt>Создан</dt>
+          <dd>{{ row.created_at|dt_msk }}</dd>
+          <dt>Изменён</dt>
+          <dd>{{ row.updated_at|dt_msk }}</dd>
+          <dt>Заметки</dt>
+          <dd class="users-notes">{{ row.notes or "—" }}</dd>
+        </dl>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-lg-5">
+    <section class="card h-100 users-section" id="actions" aria-labelledby="h-actions">
+      <div class="card-header" id="h-actions">Действия</div>
+      <div class="card-body users-actions">
+
+        <div class="billing-card-actions">
+          <a class="btn btn-primary" href="{{ base }}/renew">Продлить</a>
+          <a class="btn users-btn-quiet" href="{{ base }}/expiry">Изменить срок</a>
+          <a class="btn users-btn-quiet" href="/payments?user={{ row.id }}">Платежи</a>
+        </div>
+
+        <details class="users-action" id="form-expiry"{% if open_form == "expiry" %} open data-failed{% endif %}>
+          <summary>Изменить срок</summary>
+          {% set f = forms.expiry %}
+          <form method="post" action="{{ base }}/expiry">
+            {{ csrf_input(csrf_token) }}
+            {{ general_errors(f.general) }}
+            {{ field("expires_on", "Срок действия", value=f.values.get("expires_on", ""), type="date",
+                     error=f.errors.get("expires_on"), min="2000-01-01", max="2100-12-31",
+                     help="Действует до 23:59 по Москве этой даты. Пустое поле — бессрочно.") }}
+            {{ field("expiry_comment", "Комментарий (необязательно)", value=f.values.get("expiry_comment", ""),
+                     error=f.errors.get("expiry_comment"), maxlength=500) }}
+            {{ confirm_checkbox("confirm_past", "Срок в прошлом: доступ будет отключён сразу",
+                                error=f.errors.get("confirm_past"), checked=f.values.get("confirm_past") == "1") }}
+            <button class="btn btn-primary" type="submit">Сохранить срок</button>
+          </form>
+        </details>
+
+        <details class="users-action" id="form-plan"{% if open_form == "plan" %} open data-failed{% endif %}>
+          <summary>Сменить тариф</summary>
+          {% set f = forms.plan %}
+          <form method="post" action="{{ base }}/plan">
+            {{ csrf_input(csrf_token) }}
+            {{ general_errors(f.general) }}
+            <div class="mb-3">
+              <label class="form-label" for="f-plan_id">Тариф</label>
+              <select class="form-select{% if f.errors.get('plan_id') %} is-invalid{% endif %}" id="f-plan_id" name="plan_id" required>
+                {% for value, label in plan_options %}
+                <option value="{{ value }}"{% if value == f.values.get("plan_id", "") %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+              {% if f.errors.get("plan_id") %}<div class="invalid-feedback">{{ f.errors.get("plan_id") }}</div>{% endif %}
+              <div class="form-text">Срок не меняется: продление выполняется отдельно.</div>
+            </div>
+            {{ field("plan_comment", "Комментарий (необязательно)", value=f.values.get("plan_comment", ""),
+                     error=f.errors.get("plan_comment"), maxlength=500) }}
+            <button class="btn btn-primary" type="submit">Сменить тариф</button>
+          </form>
+        </details>
+
+        <details class="users-action" id="form-edit"{% if open_form == "edit" %} open data-failed{% endif %}>
+          <summary>Редактировать данные</summary>
+          {% set f = forms.edit %}
+          <form method="post" action="{{ base }}/edit">
+            {{ csrf_input(csrf_token) }}
+            {{ general_errors(f.general) }}
+            {{ field("display_name", "Имя", value=f.values.get("display_name", ""), required=True,
+                     error=f.errors.get("display_name"), maxlength=200) }}
+            {{ field("email", "E-mail", value=f.values.get("email", ""), type="email",
+                     error=f.errors.get("email"), maxlength=254, autocomplete="off") }}
+            {{ category_field(f.values.get("category", ""), f.errors.get("category"), categories) }}
+            {{ textarea_field("notes", "Заметки", value=f.values.get("notes", ""),
+                              error=f.errors.get("notes"), rows=3, maxlength=4000) }}
+            {{ field("devices_override", "Лимит устройств (необязательно)", value=f.values.get("devices_override", ""),
+                     type="number", error=f.errors.get("devices_override"), min=1, max=1000, inputmode="numeric",
+                     help="Пусто — берётся из тарифа. Подключения не ограничиваются.") }}
+            {{ checkbox_field("notify_email", "Писать на e-mail", checked=f.values.get("notify_email") == "1") }}
+            {{ checkbox_field("notify_telegram", "Писать в Telegram", checked=f.values.get("notify_telegram") == "1",
+                              help="Сообщения о сроке идут в Telegram, если ниже привязан Telegram ID; если Telegram их не принимает, придёт письмо.") }}
+            <button class="btn btn-primary" type="submit">Сохранить</button>
+          </form>
+        </details>
+
+        <details class="users-action" id="form-telegram"{% if open_form == "telegram" %} open data-failed{% endif %}>
+          <summary>Telegram ID{% if telegram %}: {{ telegram.id }}{% endif %}</summary>
+          {% set f = forms.telegram %}
+          <form method="post" action="{{ base }}/telegram">
+            {{ csrf_input(csrf_token) }}
+            {{ general_errors(f.general) }}
+            {{ field("telegram_user_id", "Telegram ID", value=f.values.get("telegram_user_id", ""),
+                     error=f.errors.get("telegram_user_id"), maxlength=19, inputmode="numeric", autocomplete="off",
+                     help="Число, не @имя. Этот аккаунт сразу считается этим пользователем, когда пишет боту. Пусто — отвязать.") }}
+            {% if f.conflict %}<p class="small"><a href="/users/{{ f.conflict[0] }}">Открыть пользователя {{ f.conflict[1] }}</a></p>{% endif %}
+            <button class="btn btn-primary" type="submit">Сохранить Telegram ID</button>
+          </form>
+        </details>
+
+        <details class="users-action" id="form-sendlinks"{% if open_form == "sendlinks" %} open data-failed{% endif %}>
+          <summary>Отправить ссылки</summary>
+          {% set f = forms.sendlinks %}
+          <form method="post" action="{{ base }}/send-links">
+            {{ csrf_input(csrf_token) }}
+            {{ general_errors(f.general) }}
+            <p class="small">Пользователю уйдёт сообщение со всеми его ссылками для подключения (в Telegram и на почту — по каналам, включённым у пользователя). Это единственное сообщение со ссылками: напоминания и уведомления о сроке их не содержат.</p>
+            {{ confirm_checkbox("confirm_send_links", "Я понимаю: ссылки содержат секрет, отправить их пользователю",
+                                error=f.errors.get("confirm_send_links"), required=True) }}
+            <button class="btn btn-primary" type="submit">Отправить ссылки</button>
+          </form>
+        </details>
+
+        <details class="users-action" id="form-status"{% if open_form == "status" %} open data-failed{% endif %}>
+          <summary>{% if row.status == "disabled" %}Включить доступ{% else %}Отключить доступ{% endif %}</summary>
+          {% set f = forms.status %}
+          <form method="post" action="{{ base }}/status">
+            {{ csrf_input(csrf_token) }}
+            {{ general_errors(f.general) }}
+            {% if row.status == "disabled" %}
+            <input type="hidden" name="action" value="enable">
+            {% if row.expired %}
+            <p class="small text-body-secondary">Срок пользователя истёк: после включения доступ останется закрытым, пока срок не будет изменён.</p>
+            {% endif %}
+            {{ field("status_comment", "Комментарий (необязательно)", value=f.values.get("status_comment", ""),
+                     error=f.errors.get("status_comment"), maxlength=500) }}
+            <button class="btn btn-success" type="submit">Включить</button>
+            {% else %}
+            <input type="hidden" name="action" value="disable">
+            <div class="mb-3">
+              <label class="form-label" for="f-reason">Причина</label>
+              <select class="form-select{% if f.errors.get('reason') %} is-invalid{% endif %}" id="f-reason" name="reason">
+                {% for value, label in reason_options %}
+                <option value="{{ value }}"{% if value == f.values.get("reason", "") %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+              {% if f.errors.get("reason") %}<div class="invalid-feedback">{{ f.errors.get("reason") }}</div>{% endif %}
+            </div>
+            {{ field("status_comment", "Комментарий (необязательно)", value=f.values.get("status_comment", ""),
+                     error=f.errors.get("status_comment"), maxlength=500) }}
+            <button class="btn btn-warning" type="submit">Отключить</button>
+            {% endif %}
+          </form>
+        </details>
+
+      </div>
+    </section>
+  </div>
+</div>
+
+<section class="card mb-3 users-section" id="links" aria-labelledby="h-links">
+  <div class="card-header" id="h-links">Ссылки для подключения</div>
+  <div class="card-body">
+    {% if links_error %}
+    <div class="alert alert-danger mb-0" role="alert">
+      Не удалось построить ссылки: проверьте точки входа на странице <a href="/entry-points">«Точки входа»</a>.
+    </div>
+    {% elif not links %}
+    <div class="users-empty">
+      <p class="mb-2">Нет точек входа для ссылок, поэтому ссылок у пользователя пока нет.</p>
+      <a class="btn btn-sm users-btn-quiet" href="/entry-points">Настроить точки входа</a>
+    </div>
+    {% else %}
+    {% if row.status == "disabled" %}
+    <div class="alert alert-secondary py-2" role="note">Пользователь отключён: по этим ссылкам доступа нет, пока вы его не включите.</div>
+    {% elif row.expired %}
+    <div class="alert alert-secondary py-2" role="note">Срок истёк: по этим ссылкам доступа нет, пока срок не продлён.</div>
+    {% endif %}
+    <p class="text-body-secondary small">
+      Ссылки содержат секрет пользователя: не показывайте их посторонним. Каждый просмотр записывается в журнал.
+    </p>
+    <ul class="users-links list-unstyled mb-0">
+      {% for link in links %}
+      {% if link.ru_blocked and (loop.first or not loop.previtem.ru_blocked) %}
+      <li class="users-link-note text-body-secondary small" role="note">Могут не работать из России:</li>
+      {% endif %}
+      <li class="users-link">
+        <div class="users-link-qr">
+          {% if link.qr %}
+          <img class="qr-image" src="{{ link.qr }}" width="256" height="256" alt="QR-код ссылки: {{ link.label }}">
+          {% else %}
+          <span class="text-body-secondary small">QR-код недоступен</span>
+          {% endif %}
+        </div>
+        <div class="users-link-body">
+          <h3 class="h6 mb-1">{{ link.label }} <span class="text-body-secondary fw-normal">{{ link.host }}:{{ link.port }}</span>{% if link.ru_blocked %} <span class="badge text-bg-warning">не для РФ<span class="visually-hidden"> (не работает из России)</span></span>{% endif %}</h3>
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <a class="btn btn-primary btn-sm" href="{{ link.url }}">Открыть в Telegram</a>
+            <button class="btn btn-sm users-btn-quiet" type="button" data-copy="{{ link.web_url }}">Копировать ссылку</button>
+            <button class="btn btn-sm users-btn-quiet" type="button" data-copy="{{ link.url }}">Копировать tg://</button>
+          </div>
+          <a class="users-link-url break-all" href="{{ link.web_url }}">{{ link.web_url }}</a>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card mb-3 users-section" id="history" aria-labelledby="h-history">
+  <div class="card-header" id="h-history">История подписки</div>
+  {% if history %}
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 users-history users-stack">
+      <thead>
+        <tr><th scope="col">Когда</th><th scope="col">Источник</th><th scope="col">Срок</th><th scope="col">Кто</th><th scope="col">Комментарий</th></tr>
+      </thead>
+      <tbody>
+        {% for item in history %}
+        <tr{% if item.rolled_back %} class="text-body-secondary"{% endif %}>
+          <td data-label="Когда" class="nowrap">{{ item.created_text }}</td>
+          <td data-label="Источник">{{ item.source }}{% if item.rolled_back %} <span class="badge text-bg-secondary">откачено</span>{% endif %}</td>
+          <td data-label="Срок">
+            <div class="users-cell-body">
+              {{ item.prev_expiry }} → {{ item.new_expiry }}
+              {% if item.plan_change %}<div class="small text-body-secondary">{{ item.plan_change }}</div>{% endif %}
+            </div>
+          </td>
+          <td data-label="Кто">{{ item.who }}</td>
+          <td data-label="Комментарий">{{ item.comment or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if history_truncated %}
+  <div class="card-footer small text-body-secondary">Показаны последние {{ history_limit }} записей.</div>
+  {% endif %}
+  {% else %}
+  <div class="card-body users-no-data">Записей в истории пока нет.</div>
+  {% endif %}
+</section>
+
+<section class="card mb-3 users-section" id="stats" aria-labelledby="h-stats">
+  <div class="card-header" id="h-stats">Устройства и трафик</div>
+  <div class="card-body" data-lazy-section hx-get="/users/{{ row.id }}/stats" hx-trigger="load" hx-swap="innerHTML">
+    <span class="text-body-secondary">Загрузка статистики…</span>
+  </div>
+</section>
+
+<section class="card mb-3 users-section" id="payments" aria-labelledby="h-payments">
+  <div class="card-header" id="h-payments">Платежи и сроки</div>
+  <div class="card-body" data-lazy-section hx-get="/users/{{ row.id }}/billing" hx-trigger="load" hx-swap="innerHTML">
+    <span class="text-body-secondary">Загрузка платежей…</span>
+  </div>
+</section>
+
+<div class="row g-3 mb-3">
+  {% if legacy_peak_ips is not none %}
+  <div class="col-md-6">
+    <section class="card h-100" aria-labelledby="h-legacy-peak">
+      <div class="card-header" id="h-legacy-peak">Пик устройств в прежней панели</div>
+      <div class="card-body">
+        <p class="mb-0">Исторический пик из прежней панели: {{ legacy_peak_ips }} IP{% if legacy_peak_at %}, {{ legacy_peak_at|dt_msk }}{% endif %}.</p>
+      </div>
+    </section>
+  </div>
+  {% endif %}
+  <div class="col-md-6">{{ no_data("Уведомления", "Нет данных: центр уведомлений включится на следующем этапе.") }}</div>
+</div>
+
+<section class="card mb-3 users-section" id="audit" aria-labelledby="h-audit">
+  <div class="card-header" id="h-audit">Журнал действий</div>
+  {% if audit_entries %}
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 users-audit users-stack">
+      <thead>
+        <tr><th scope="col">Когда</th><th scope="col">Кто</th><th scope="col">Действие</th><th scope="col">Описание</th></tr>
+      </thead>
+      <tbody>
+        {% for entry in audit_entries %}
+        <tr>
+          <td data-label="Когда" class="nowrap">{{ entry.at_text }}</td>
+          <td data-label="Кто">{{ entry.actor }}</td>
+          <td data-label="Действие">{{ entry.action }}</td>
+          <td data-label="Описание">{{ entry.summary or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if audit_entries|length >= audit_limit or views_count %}
+  <div class="card-footer small text-body-secondary">
+    {% if audit_entries|length >= audit_limit %}Показаны последние {{ audit_limit }} записей.{% endif %}
+    {% if views_count %}
+    Ссылки просматривались {{ views_count|count_ru("раз", "раза", "раз") }}, последний раз {{ last_view_at|dt_msk }}.
+    {% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="card-body users-no-data">Записей пока нет.</div>
+  {% endif %}
+</section>
+
+<section class="card border-danger mb-3 users-section" id="danger" aria-labelledby="h-danger">
+  <div class="card-header text-danger" id="h-danger">Опасная зона</div>
+  <div class="card-body users-actions">
+
+    <details class="users-action" id="form-rotate"{% if open_form == "rotate" %} open data-failed{% endif %}>
+      <summary>Сменить секрет</summary>
+      {% set f = forms.rotate %}
+      <form method="post" action="{{ base }}/rotate-secret">
+        {{ csrf_input(csrf_token) }}
+        {{ general_errors(f.general) }}
+        <p class="small">Пользователь получит новый секрет и новые ссылки. Старые ссылки перестанут работать, и их придётся разослать заново.</p>
+        {{ confirm_checkbox("confirm_rotate", "Я понимаю: старые ссылки перестанут работать",
+                            error=f.errors.get("confirm_rotate"), required=True) }}
+        <button class="btn btn-danger" type="submit">Сменить секрет</button>
+      </form>
+    </details>
+
+    <details class="users-action" id="form-delete"{% if open_form == "delete" %} open data-failed{% endif %}>
+      <summary>Удалить пользователя</summary>
+      {% set f = forms.delete %}
+      <form method="post" action="{{ base }}/delete">
+        {{ csrf_input(csrf_token) }}
+        {{ general_errors(f.general) }}
+        <p class="small">Пользователь будет удалён и потеряет доступ. История сохранится, а логин нельзя будет использовать снова.</p>
+        {{ field("confirm_username", "Для подтверждения введите логин: " ~ row.username, value=f.values.get("confirm_username", ""),
+                 error=f.errors.get("confirm_username"), maxlength=64, autocomplete="off") }}
+        <button class="btn btn-danger" type="submit">Удалить пользователя</button>
+      </form>
+    </details>
+
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="/static/users.js" defer></script>
+<script src="/static/vendor/uPlot.iife.min.js" defer></script>
+<script src="/static/charts.js" defer></script>
+{% endblock %}

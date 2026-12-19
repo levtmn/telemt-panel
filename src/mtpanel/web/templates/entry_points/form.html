@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, select_field, checkbox_field %}
+{% from "entry_points/_parts.html" import observe_banner, general_errors, confirm_checkbox, hostport %}
+{% set editing = mode == "edit" %}
+{% block title %}{% if editing %}Точка входа «{{ entry.label }}»{% else %}Новая точка входа{% endif %}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/entry-points">← Точки входа и зеркала</a></nav>
+<h1 class="h3 mb-3">{% if editing %}{{ entry.label }}{% else %}Новая точка входа{% endif %}</h1>
+{{ observe_banner(observe_text) }}
+{% if retire_error %}
+<div class="alert alert-danger" role="alert">
+  <strong>Точка входа не выведена из работы.</strong> {{ retire_error }} <a href="#retire">К форме вывода</a>
+</div>
+{% endif %}
+
+{% if no_nodes %}
+<div class="alert alert-info" role="status">
+  Нет ни одного сервера. Сначала <a href="/servers/new">добавьте сервер</a>.
+</div>
+{% endif %}
+
+<div class="card cat-form-card">
+  <div class="card-body">
+    <form method="post" class="cat-ep-form" action="{% if editing %}/entry-points/{{ entry.id }}{% else %}/entry-points{% endif %}">
+      {{ csrf_input(csrf_token) }}
+      {{ general_errors(form.general) }}
+
+      {{ select_field("node_id", "Сервер", node_options, value=form.values.get("node_id", ""),
+                      error=form.errors.get("node_id"), required=True,
+                      help="Точка входа ведёт на этот сервер.") }}
+      {{ select_field("kind", "Тип", kind_options, value=form.values.get("kind", "direct"),
+                      error=form.errors.get("kind"), required=True,
+                      help="Прямой адрес — адрес самого сервера. Зеркало — внешний хост, который пробрасывает подключения на сервер по PROXY protocol (панель его не разворачивает).") }}
+      {{ field("label", "Название", value=form.values.get("label", ""), required=True,
+               error=form.errors.get("label"), maxlength=64, autocomplete="off", autofocus=not editing,
+               help="Подпись ссылки, которую увидит пользователь, например «Основной» или «Зеркало 1».") }}
+
+      <div class="row g-3">
+        <div class="col-sm-8">
+          {{ field("host", "Адрес", autocapitalize="none", spellcheck=false, value=form.values.get("host", ""), required=True,
+                   error=form.errors.get("host"), maxlength=253, autocomplete="off",
+                   help="IP-адрес или доменное имя, как оно будет в ссылке.") }}
+        </div>
+        <div class="col-sm-4">
+          {{ field("port", "Порт", value=form.values.get("port", ""), type="number", required=True,
+                   error=form.errors.get("port"), min=1, max=65535, inputmode="numeric") }}
+        </div>
+      </div>
+
+      {{ field("tls_domain", "TLS-домен (SNI)", autocapitalize="none", spellcheck=false, value=form.values.get("tls_domain", ""),
+               error=form.errors.get("tls_domain"), maxlength=253, autocomplete="off",
+               help="Домен для fake-TLS в ссылке. Пусто — взять домен выбранного сервера (так обычно и нужно).") }}
+
+      <div class="cat-mirror-only{% if form.errors.get('mirror_source_ip') %} cat-has-error{% endif %}">
+        {{ field("mirror_source_ip", "IP зеркала", autocapitalize="none", spellcheck=false, value=form.values.get("mirror_source_ip", ""),
+                 error=form.errors.get("mirror_source_ip"), maxlength=64, autocomplete="off",
+                 help="Только для зеркала: IP-адрес, с которого оно подключается к серверу. Он попадёт в разрешённые адреса на ноде и не считается устройством пользователя. Неверное значение хуже пустого.") }}
+      </div>
+
+      <div class="cat-mirror-only{% if form.errors.get('backend_host') or form.errors.get('backend_port') %} cat-has-error{% endif %}">
+        <div class="row g-3">
+          <div class="col-sm-8">
+            {{ field("backend_host", "Адрес узла для зеркала", autocapitalize="none", spellcheck=false, value=form.values.get("backend_host", ""),
+                     error=form.errors.get("backend_host"), maxlength=64, autocomplete="off",
+                     help="Только для зеркала. Пусто — публичный адрес сервера. Если зеркало (фронт) подключается к серверу через туннель, укажите адрес сервера в туннеле (частный, из разрешённых подсетей панели).") }}
+          </div>
+          <div class="col-sm-4">
+            {{ field("backend_port", "Порт узла для зеркала", value=form.values.get("backend_port", ""), type="number",
+                     error=form.errors.get("backend_port"), min=1, max=65535, inputmode="numeric",
+                     help="Пусто — порт зеркала сервера (обычно 8443). Для туннеля, например, 8444.") }}
+          </div>
+        </div>
+      </div>
+
+      {{ field("sort_order", "Порядок", value=form.values.get("sort_order", ""), type="number",
+               error=form.errors.get("sort_order"), min=-1000000, max=1000000, inputmode="numeric",
+               help=("Меньше число — выше в ссылках. Стрелки в списке меняют соседние точки одного сервера, а блок «Порядок ссылок у пользователей» — соседние ссылки между серверами." if editing else "Пусто — в конец списка.")) }}
+
+      {{ checkbox_field("in_links", "Показывать в ссылках пользователей", checked=form.values.get("in_links") == "1",
+                        help="Выключите, чтобы точка не попадала в ссылки, но оставалась в проверках.") }}
+      {% if form.errors.get("in_links") %}<div class="text-danger small mb-3">{{ form.errors.get("in_links") }}</div>{% endif %}
+      {{ checkbox_field("ru_blocked", "Не работает из России", checked=form.values.get("ru_blocked") == "1",
+                        help="Отмечайте ссылки, которые блокируются внутри России; пользователи увидят их последними с пометкой.") }}
+      {% if form.errors.get("ru_blocked") %}<div class="text-danger small mb-3">{{ form.errors.get("ru_blocked") }}</div>{% endif %}
+      {{ checkbox_field("probe_enabled", "Проверять извне (probe)", checked=form.values.get("probe_enabled") == "1",
+                        help="Внешняя проверка из России заработает на следующих этапах; флаг можно выставить заранее.") }}
+      {% if form.errors.get("probe_enabled") %}<div class="text-danger small mb-3">{{ form.errors.get("probe_enabled") }}</div>{% endif %}
+
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit"{% if no_nodes %} disabled{% endif %}>{% if editing %}Сохранить{% else %}Добавить точку входа{% endif %}</button>
+        <a class="btn cat-btn-quiet" href="/entry-points">Отмена</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if editing %}
+<div class="card cat-form-card cat-danger-card mt-4" id="retire">
+  <div class="card-header">Вывести из работы</div>
+  <div class="card-body">
+    <p>
+      Точка входа исчезнет из ссылок пользователей и из проверок, а её адрес
+      <span class="mono">{{ hostport(entry.host, entry.port) }}</span> освободится. Запись сохранится в истории;
+      вернуть её можно только созданием новой.
+    </p>
+    {% if last_in_links %}
+    <div class="alert alert-warning" role="alert">
+      Это единственная точка входа в ссылках: после вывода у пользователей не останется ни одной ссылки.
+    </div>
+    {% endif %}
+    <form method="post" action="/entry-points/{{ entry.id }}/retire">
+      {{ csrf_input(csrf_token) }}
+      {{ confirm_checkbox("confirm", "Да, вывести точку входа «" ~ entry.label ~ "» из работы", error=retire_error) }}
+      <button class="btn btn-outline-danger" type="submit">Вывести из работы</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

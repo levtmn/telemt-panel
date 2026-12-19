@@ -1,0 +1,72 @@
+# telemt-panel trial API (T16): a narrow listener for the website form (POST
+# /api/trial/request and /api/trial/verify only), NOT the admin UI. It listens on [trial] listen
+# (the control host's tunnel address, 10.99.0.1:7712 on control) and answers only the peers of
+# [trial] allowed_sources.
+#
+# - No --proxy-headers: the peer allowlist reads the TCP peer, X-Forwarded-For is ignored.
+# - master.key is delivered with LoadCredential (it hashes addresses and seals codes).
+# - Installed by the colocated profile but NOT enabled and NOT started: while the old telemt-trial
+#   service owns 10.99.0.1:7712 this unit must not come back after a reboot. The operator enables
+#   it in the cutover night, after telemt-trial is stopped and [trial] enabled = true
+#   (`systemctl enable --now mtpanel-trial.service`, docs/design/trial-api.md).
+# - `mtpanel trial serve` exits 0 without listening while [trial] enabled = false. That is why this
+#   unit has Restart=on-failure and not always (like the other long-running units): a clean exit
+#   must stay stopped instead of restart-looping.
+
+[Unit]
+Description=telemt-panel trial API (narrow listener for the website form)
+Documentation=https://github.com/levtmn/telemt-panel
+After=network.target awg-quick@awg0.service
+StartLimitIntervalSec=0
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Service]
+Type=simple
+User=mtpanel
+Group=mtpanel
+WorkingDirectory=/opt/mtpanel/current
+Environment=MTPANEL_CONFIG=/etc/mtpanel/mtpanel.toml
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredential=master.key:/etc/mtpanel/master.key
+ExecStart=/opt/mtpanel/current/.venv/bin/python -m mtpanel.cli trial serve
+# OnFailure= alone never fires here: with Restart=on-failure and StartLimitIntervalSec=0 the unit
+# never reaches the "failed" state. This helper asks the notifier to alert when a run ends
+# in anything but a clean stop (see notify-if-failed.sh); "-" ignores its own failure and
+# "+" runs it as root outside the sandbox.
+ExecStopPost=-+/opt/mtpanel/current/deploy/control/notify-if-failed.sh %n
+ReadWritePaths=/var/lib/mtpanel
+Restart=on-failure
+RestartSec=5
+MemoryMax=120M
+MemorySwapMax=0
+CPUQuota=15%
+OOMScoreAdjust=500
+
+# Shared hardening list (design 1.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0027
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+
+# Extra hardening that is compatible with every mtpanel unit
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

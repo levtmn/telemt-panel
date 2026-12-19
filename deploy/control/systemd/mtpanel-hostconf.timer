@@ -1,0 +1,15 @@
+# Daily host configuration backup (design 13.1).
+
+[Unit]
+Description=telemt-panel daily host configuration backup
+Documentation=https://github.com/levtmn/telemt-panel
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15min
+Persistent=true
+Unit=mtpanel-hostconf.service
+
+[Install]
+WantedBy=timers.target

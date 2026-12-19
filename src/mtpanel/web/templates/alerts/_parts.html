@@ -1,0 +1,45 @@
+{#- Pieces of the Alerts screen. Macros do not see the page context: everything is passed in. -#}
+
+{#- What an alert is about: a link when the object has a screen, plain text otherwise. -#}
+{% macro subject(s) -%}
+{%- if s.href -%}
+<a href="{{ s.href }}">{{ s.label }}</a>{% if s.sub %} <span class="ops-muted ops-small mono">{{ s.sub }}</span>{% endif %}
+{%- else -%}
+{{ s.label }}{% if s.sub %} <span class="ops-muted ops-small mono">{{ s.sub }}</span>{% endif %}
+{%- endif -%}
+{%- endmacro %}
+
+{#- The rule in words; a rule this panel has no words for is shown as its code. -#}
+{% macro rule(a) -%}
+{%- if a.rule_known -%}{{ a.rule_label }}{%- else -%}<code>{{ a.rule }}</code>{%- endif -%}
+{%- endmacro %}
+
+{% macro one_action(a, csrf_token, next_target, action, label, tone="quiet", duration=None) %}
+<form method="post" action="/alerts/{{ a.id }}/{{ action }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ next_target }}">
+  {% if duration %}<input type="hidden" name="duration" value="{{ duration }}">{% endif %}
+  <button class="btn btn-sm {{ 'btn-primary' if tone == 'primary' else 'btn-outline-secondary ops-btn-quiet' }}" type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{#- The buttons of one open alert. Each is its own form: POST + CSRF + redirect back to the list. -#}
+{% macro actions(a, csrf_token, next_target) %}
+<div class="ops-actions">
+  {% if not a.acknowledged %}{{ one_action(a, csrf_token, next_target, "ack", "Подтвердить", "primary") }}{% endif %}
+  {{ one_action(a, csrf_token, next_target, "mute", "Заглушить на 1 ч", duration="1h") }}
+  {{ one_action(a, csrf_token, next_target, "mute", "Заглушить на 24 ч", duration="24h") }}
+  {% if a.muted %}{{ one_action(a, csrf_token, next_target, "unmute", "Снять заглушку") }}{% endif %}
+</div>
+{% endmacro %}
+
+{#- Pretty JSON of the details inside a <details>; the text is escaped, never marked safe. -#}
+{% macro details(a, limit) %}
+{% if a.details_text %}
+<details class="ops-details">
+  <summary>Подробности</summary>
+  <pre class="ops-json">{{ a.details_text }}</pre>
+  {% if a.details_cut %}<div class="ops-small ops-muted">Показаны первые {{ limit }} символов.</div>{% endif %}
+</details>
+{% endif %}
+{% endmacro %}

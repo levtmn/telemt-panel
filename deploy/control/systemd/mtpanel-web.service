@@ -1,0 +1,61 @@
+# telemt-panel web UI (design 1.2). Caddy terminates TLS and forwards to the unix socket.
+#
+# - No --proxy-headers: the app's own middleware reads X-Forwarded-For, which Caddy overwrites
+#   with the TCP peer address (design 11.1). --no-proxy-headers pins uvicorn's own handling off.
+# - Directories come from tmpfiles.d (mtpanel.conf), not RuntimeDirectory=.
+# - master.key is delivered with LoadCredential (web and worker only).
+
+[Unit]
+Description=telemt-panel web (uvicorn on a unix socket, behind Caddy)
+Documentation=https://github.com/levtmn/telemt-panel
+After=network.target
+StartLimitIntervalSec=0
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Service]
+Type=simple
+User=mtpanel
+Group=mtpanel
+WorkingDirectory=/opt/mtpanel/current
+Environment=MTPANEL_CONFIG=/etc/mtpanel/mtpanel.toml
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredential=master.key:/etc/mtpanel/master.key
+ExecStart=/opt/mtpanel/current/.venv/bin/uvicorn mtpanel.web.app:create_app --factory --uds /run/mtpanel-web/web.sock --workers 1 --no-access-log --no-proxy-headers --no-server-header
+# OnFailure= alone never fires here: with Restart=always and StartLimitIntervalSec=0 the unit
+# never reaches the "failed" state. This helper asks the notifier to alert when a run ends
+# in anything but a clean stop (see notify-if-failed.sh); "-" ignores its own failure and
+# "+" runs it as root outside the sandbox.
+ExecStopPost=-+/opt/mtpanel/current/deploy/control/notify-if-failed.sh %n
+ReadWritePaths=/var/lib/mtpanel /run/mtpanel-web
+Restart=always
+RestartSec=5
+MemoryMax=300M
+
+# Shared hardening list (design 1.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0027
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+
+# Extra hardening that is compatible with every mtpanel unit
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

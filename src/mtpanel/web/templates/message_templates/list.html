@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Шаблоны{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+<link rel="stylesheet" href="/static/message_templates.css">
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-2">Шаблоны сообщений</h1>
+<p class="text-body-secondary cat-lead">
+  Тексты уведомлений администратору и пользователям. Изменённый шаблон применяется к новым
+  уведомлениям: то, что уже поставлено в очередь или отправлено, не меняется. Если изменённый
+  шаблон когда-нибудь не удастся подставить, отправится текст по умолчанию.
+</p>
+
+<div class="cat-table-wrap">
+  <table class="table table-hover align-middle cat-table">
+    <thead>
+      <tr>
+        <th scope="col">Сообщение</th>
+        <th scope="col">Ключ</th>
+        <th scope="col">Канал</th>
+        <th scope="col">Текст</th>
+        <th scope="col">Изменён</th>
+        <th scope="col"><span class="visually-hidden">Действия</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr id="tpl-{{ row.key|replace('.', '-') }}-{{ row.channel }}">
+        <td class="cat-cell-title" data-label="Сообщение">
+          <div class="cat-title">{{ row.title }}</div>
+        </td>
+        <td data-label="Ключ"><span class="mono">{{ row.key }}</span></td>
+        <td class="cat-nowrap" data-label="Канал">{{ channel_labels.get(row.channel, row.channel) }}</td>
+        <td class="cat-nowrap" data-label="Текст">
+          {% if row.overridden %}<span class="badge text-bg-warning">Изменён</span>
+          {% else %}<span class="badge text-bg-secondary">По умолчанию</span>{% endif %}
+        </td>
+        <td class="cat-nowrap" data-label="Изменён">{% if row.updated_at %}{{ row.updated_at|dt_msk }}{% else %}—{% endif %}</td>
+        <td class="cat-cell-actions" data-label="">
+          <a class="btn btn-sm cat-btn-quiet" href="/templates/{{ row.key }}/{{ row.channel }}">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

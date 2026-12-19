@@ -1,0 +1,9 @@
+[!] Не доставлено уведомление №{{ notification_id }}
+Канал: {{ channel_name }}
+Получатель: {{ recipient }}
+{% if user_name %}
+Пользователь: {{ user_name }}
+{% endif %}
+Шаблон: {{ template_key }}
+Попыток: {{ attempts }}
+Ошибка: {{ error }}

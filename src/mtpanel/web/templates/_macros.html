@@ -1,0 +1,121 @@
+{#- Shared macros. Import with:  {% from "_macros.html" import csrf_input, field, pagination %}
+    Macros do not see the page context, so pass the CSRF token and the request explicitly.
+    Every value is escaped by Jinja's autoescape; nothing is ever marked as pre-escaped. -#}
+
+{% macro csrf_input(token) -%}
+<input type="hidden" name="csrf_token" value="{{ token }}">
+{%- endmacro %}
+
+{#- A labelled text-like input with Bootstrap validation styling. `error` is a Russian message. -#}
+{% macro field(name, label, value="", type="text", error=None, help=None, required=False,
+               autocomplete=None, placeholder=None, maxlength=None, autofocus=False,
+               readonly=False, inputmode=None, min=None, max=None, step=None,
+               autocapitalize=None, spellcheck=None) %}
+<div class="mb-3">
+  <label class="form-label" for="f-{{ name }}">{{ label }}{% if required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>
+  <input class="form-control{% if error %} is-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" type="{{ type }}"
+         {%- if type != "password" and value is not none %} value="{{ value }}"{% endif %}
+         {%- if required %} required{% endif %}
+         {%- if autofocus %} autofocus{% endif %}
+         {%- if readonly %} readonly{% endif %}
+         {%- if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}
+         {%- if placeholder %} placeholder="{{ placeholder }}"{% endif %}
+         {%- if maxlength %} maxlength="{{ maxlength }}"{% endif %}
+         {%- if inputmode %} inputmode="{{ inputmode }}"{% endif %}
+         {%- if autocapitalize %} autocapitalize="{{ autocapitalize }}"{% endif %}
+         {%- if spellcheck is not none %} spellcheck="{{ 'true' if spellcheck else 'false' }}"{% endif %}
+         {%- if min is not none %} min="{{ min }}"{% endif %}
+         {%- if max is not none %} max="{{ max }}"{% endif %}
+         {%- if step is not none %} step="{{ step }}"{% endif %}
+         {%- if error %} aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
+  {% if error %}<div class="invalid-feedback" id="e-{{ name }}">{{ error }}</div>{% endif %}
+  {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{#- options: iterable of (value, label) pairs; `value` is the selected value. -#}
+{% macro select_field(name, label, options, value=None, error=None, help=None, required=False) %}
+<div class="mb-3">
+  <label class="form-label" for="f-{{ name }}">{{ label }}{% if required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>
+  <select class="form-select{% if error %} is-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}"{% if required %} required{% endif %}>
+    {% for opt_value, opt_label in options %}
+    <option value="{{ opt_value }}"{% if opt_value|string == value|string %} selected{% endif %}>{{ opt_label }}</option>
+    {% endfor %}
+  </select>
+  {% if error %}<div class="invalid-feedback">{{ error }}</div>{% endif %}
+  {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro textarea_field(name, label, value="", error=None, help=None, rows=3, maxlength=None) %}
+<div class="mb-3">
+  <label class="form-label" for="f-{{ name }}">{{ label }}</label>
+  <textarea class="form-control{% if error %} is-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}" rows="{{ rows }}"{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}>{{ value or "" }}</textarea>
+  {% if error %}<div class="invalid-feedback">{{ error }}</div>{% endif %}
+  {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro checkbox_field(name, label, checked=False, help=None) %}
+<div class="form-check mb-3">
+  <input class="form-check-input" type="checkbox" id="f-{{ name }}" name="{{ name }}" value="1"{% if checked %} checked{% endif %}>
+  <label class="form-check-label" for="f-{{ name }}">{{ label }}</label>
+  {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{#- `confirm`: optional Russian question; app.js asks before the form is submitted. -#}
+{% macro submit(label, tone="primary", confirm=None) %}
+<button class="btn btn-{{ tone }}" type="submit"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>{{ label }}</button>
+{% endmacro %}
+
+{#- Bootstrap pager over the current URL; `page` is 1-based, `pages` the page count. -#}
+{% macro pagination(request, page, pages) %}
+{% if pages > 1 %}
+<nav aria-label="Страницы">
+  <ul class="pagination pagination-sm flex-wrap">
+    <li class="page-item{% if page <= 1 %} disabled{% endif %}">
+      <a class="page-link" href="{{ url_with(request, page=page - 1) }}" aria-label="Назад">‹</a>
+    </li>
+    {% for n in range(1, pages + 1) %}
+      {% if n == 1 or n == pages or (n - page)|abs <= 2 %}
+    <li class="page-item{% if n == page %} active{% endif %}">
+      <a class="page-link" href="{{ url_with(request, page=n) }}"{% if n == page %} aria-current="page"{% endif %}>{{ n }}</a>
+    </li>
+      {% elif (n - page)|abs == 3 %}
+    <li class="page-item disabled"><span class="page-link">…</span></li>
+      {% endif %}
+    {% endfor %}
+    <li class="page-item{% if page >= pages %} disabled{% endif %}">
+      <a class="page-link" href="{{ url_with(request, page=page + 1) }}" aria-label="Вперёд">›</a>
+    </li>
+  </ul>
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro badge(text, tone="secondary") -%}
+<span class="badge text-bg-{{ tone }}">{{ text }}</span>
+{%- endmacro %}
+
+{#- Common statuses; anything unknown is shown escaped as a neutral badge. -#}
+{% set STATUS_BADGES = {
+  "active": ("success", "Активен"),
+  "disabled": ("secondary", "Отключён"),
+  "expired": ("danger", "Истёк"),
+  "deleted": ("dark", "Удалён"),
+  "trial": ("info", "Пробный"),
+  "new": ("info", "Новый"),
+  "ok": ("success", "В порядке"),
+  "warning": ("warning", "Внимание"),
+  "down": ("danger", "Недоступен"),
+  "unknown": ("secondary", "Неизвестно"),
+} %}
+{% macro status_badge(status) -%}
+{%- set pair = STATUS_BADGES.get(status) -%}
+<span class="badge text-bg-{{ pair[0] if pair else 'secondary' }}">{{ pair[1] if pair else status }}</span>
+{%- endmacro %}
+
+{% macro empty_state(text) %}
+<div class="text-center text-body-secondary py-5">{{ text }}</div>
+{% endmacro %}

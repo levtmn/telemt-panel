@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Пробные{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-2">Пробные доступы</h1>
+<p class="text-body-secondary cat-lead">
+  Бесплатный пробный доступ на {{ length_hours }} ч выдаётся ботом и формой на сайте по коду из письма.
+  Неоплаченный пробный пользователь удаляется через {{ delete_after_days }} дн. после окончания
+  вместе с адресом почты. Оплаченный (продлён на обычный тариф) становится обычным пользователем.
+  Экран только для чтения.
+</p>
+
+{% if unavailable %}
+<div class="alert alert-warning" role="status">
+  Сейчас пробные доступы не выдаются: {{ unavailable }}.
+</div>
+{% else %}
+<div class="alert alert-success" role="status">Выдача пробных доступов включена.</div>
+{% endif %}
+
+<div class="d-flex flex-wrap gap-3 mb-3" aria-label="Счётчики">
+  <div class="card px-3 py-2">
+    <div class="small text-body-secondary">Выдано за последние 24 часа</div>
+    <div class="h4 mb-0">{{ counters.trials_24h }} <span class="text-body-secondary">из {{ counters.trials_per_day }}</span></div>
+  </div>
+  <div class="card px-3 py-2">
+    <div class="small text-body-secondary">Запросов кода за последний час</div>
+    <div class="h4 mb-0">{{ counters.codes_last_hour }} <span class="text-body-secondary">из {{ counters.codes_global_hour }}</span></div>
+  </div>
+</div>
+
+{% if rows %}
+<div class="cat-table-wrap">
+  <table class="table table-hover align-middle cat-table">
+    <thead>
+      <tr>
+        <th scope="col">Адрес</th>
+        <th scope="col">Пользователь</th>
+        <th scope="col">Источник</th>
+        <th scope="col">Выдан</th>
+        <th scope="col">Заканчивается</th>
+        <th scope="col">Состояние</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="mono" data-label="Адрес">{{ row.email_masked }}</td>
+        <td data-label="Пользователь">
+          {% if row.user_id and row.status != "deleted" %}
+          <a href="/users/{{ row.user_id }}">{{ row.username }}</a>
+          {% elif row.username %}
+          <span class="text-body-secondary">{{ row.username }}</span>
+          {% else %}
+          <span class="text-body-secondary">—</span>
+          {% endif %}
+        </td>
+        <td class="cat-nowrap" data-label="Источник">{{ source_labels.get(row.source, row.source) }}</td>
+        <td class="cat-nowrap" data-label="Выдан">{{ row.created_at|dt_msk }}</td>
+        <td class="cat-nowrap" data-label="Заканчивается">{{ row.expires_at|dt_msk }}</td>
+        <td class="cat-nowrap" data-label="Состояние">
+          {% set label = status_labels.get(row.status, ("secondary", row.status)) %}
+          <span class="badge text-bg-{{ label[0] }}">{{ label[1] }}</span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary">Пробных доступов пока не было.</p>
+{% endif %}
+{% endblock %}

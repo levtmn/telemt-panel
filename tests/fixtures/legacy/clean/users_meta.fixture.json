@@ -1,0 +1,9 @@
+{
+  "templates": {},
+  "users": {
+    "alice": {"email": "alice@example.com", "notify": true, "max_active_ips": 3, "max_active_ips_at": "2026-03-01T10:00:00Z"},
+    "bob": {"email": "", "notify": false},
+    "carol": {"email": "carol@example.com", "notify": true},
+    "erin": {"email": "erin@example.com", "notify": true}
+  }
+}

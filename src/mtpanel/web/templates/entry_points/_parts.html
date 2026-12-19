@@ -1,0 +1,55 @@
+{#- Small pieces shared by the Entry points pages. Macros do not see the page context. -#}
+
+{% macro observe_banner(text) %}
+{% if text %}<div class="alert alert-warning cat-banner" role="note">{{ text }}</div>{% endif %}
+{% endmacro %}
+
+{#- "host:port" for display. An IPv6 literal gets brackets: "2001:db8::1:443" is ambiguous. -#}
+{% macro hostport(host, port) -%}
+{%- if ":" in host -%}[{{ host }}]:{{ port }}{%- else -%}{{ host }}:{{ port }}{%- endif -%}
+{%- endmacro %}
+
+{% macro kind_badge(kind) -%}
+{%- if kind == "mirror" -%}
+<span class="badge text-bg-info">Зеркало</span>
+{%- else -%}
+<span class="badge text-bg-primary">Прямая</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro yes_no(flag) -%}
+{%- if flag -%}<span class="badge text-bg-success">да</span>{%- else -%}<span class="badge text-bg-secondary">нет</span>{%- endif -%}
+{%- endmacro %}
+
+{#- The admin mark "not for Russia". The text stays readable without colour and for screen readers. -#}
+{% macro ru_badge(flag) -%}
+{%- if flag -%}<span class="badge text-bg-warning" title="Отмечена как не работающая из России: пользователи видят её последней">не для РФ<span class="visually-hidden"> (не работает из России)</span></span>{%- endif -%}
+{%- endmacro %}
+
+{% macro node_status_badge(status) -%}
+{%- set pair = {
+  "new": ("info", "Новый"),
+  "provisioning": ("info", "Установка"),
+  "active": ("success", "Работает"),
+  "paused": ("secondary", "На паузе"),
+  "error": ("danger", "Ошибка"),
+  "removed": ("dark", "Удалён"),
+}.get(status) -%}
+<span class="badge text-bg-{{ pair[0] if pair else 'secondary' }}">{{ pair[1] if pair else status }}</span>
+{%- endmacro %}
+
+{#- Form-level errors (not tied to one field). -#}
+{% macro general_errors(messages) %}
+{% for message in messages %}
+<div class="alert alert-danger" role="alert">{{ message }}</div>
+{% endfor %}
+{% endmacro %}
+
+{#- A confirmation checkbox. `error` is a Russian message; the server always checks the box itself. -#}
+{% macro confirm_checkbox(name, label, error=None) %}
+<div class="form-check mb-3">
+  <input class="form-check-input{% if error %} is-invalid{% endif %}" type="checkbox" id="f-{{ name }}" name="{{ name }}" value="1"{% if error %} aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
+  <label class="form-check-label" for="f-{{ name }}">{{ label }}</label>
+  {% if error %}<div class="invalid-feedback" id="e-{{ name }}">{{ error }}</div>{% endif %}
+</div>
+{% endmacro %}

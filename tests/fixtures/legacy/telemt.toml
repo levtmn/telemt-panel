@@ -1,0 +1,102 @@
+# SYNTHETIC fixture for the legacy importer tests. Every secret is an obviously fake
+# placeholder; none of this data is real.
+[general]
+use_middle_proxy = true
+log_level = "normal"
+
+[general.links]
+show = "*"
+
+[server]
+port = 443
+
+[server.api]
+enabled = true
+listen = "127.0.0.1:9091"
+whitelist = ["127.0.0.1/32"]
+
+[censorship]
+tls_domain = "a.example.com"
+
+[access]
+user_max_tcp_conns_global_each = 0
+user_max_unique_ips_global_each = 0
+user_max_unique_ips_mode = "active_window"
+user_max_unique_ips_window_secs = 30
+
+[access.users]
+# normal users
+alice = "00112233445566778899aabbccddeeff"
+bob = "0123456789abcdef0123456789abcdef"
+carol = "11111111111111111111111111111111"
+dave = "22222222222222222222222222222222"
+erin = "33333333333333333333333333333333"
+# not in users_meta.json
+frank = "44444444444444444444444444444444"
+# case duplicates (both skipped)
+heidi = "55555555555555555555555555555555"
+Heidi = "66666666666666666666666666666666"
+# disabled in telemt.toml
+ivan = "77777777777777777777777777777777"
+# upper-case hex secret (kept as is); olivia below has the same secret apart from the case
+judy = "ABCDEF0123456789ABCDEF0123456789"
+# expiry without a UTC offset (taken as UTC, warning)
+olivia = "ABCDEF0123456789abcdef0123456789"
+# invalid secrets
+grace = "zzzz-this-is-not-a-secret"
+ken = "0123456789abcdef0123456789abcde"
+# invalid usernames
+"bad name" = "88888888888888888888888888888888"
+"иван" = "99999999999999999999999999999999"
+# invalid expiries
+mallory = "aaaaaaaabbbbbbbbccccccccdddddddd"
+niaj = "eeeeeeeeffffffff0000000011111111"
+
+[access.user_expirations]
+# the legacy default: a string, 23:59 Moscow time
+alice = "2026-06-30T20:59:00Z"
+# a TOML datetime instead of a string
+bob = 2026-07-31T20:59:00Z
+# a moment that is not 23:59 Moscow (09:00Z = 12:00 MSK)
+carol = "2026-05-15T09:00:00Z"
+# dave has no expiry at all
+# expired before the fake "now" of the tests (2026-01-01)
+erin = "2025-11-30T20:59:00Z"
+frank = "2026-12-31T20:59:00Z"
+heidi = "2026-06-30T20:59:00Z"
+Heidi = "2026-06-30T20:59:00Z"
+ivan = "2026-02-28T20:59:00Z"
+judy = "2026-04-30T20:59:00Z"
+# a local datetime: no offset
+olivia = 2026-09-01T20:59:00
+mallory = "next tuesday"
+# an expiry for somebody who is not in [access.users]
+zed = "2026-12-31T20:59:00Z"
+# a date without a time of day
+niaj = 2026-08-01
+
+[access.user_enabled]
+ivan = false
+# `true` is the same as no entry
+alice = true
+
+[access.user_max_tcp_conns]
+alice = 10
+# zero means "no limit": not reported
+frank = 0
+
+[access.user_max_unique_ips]
+bob = 3
+
+[access.user_data_quota]
+bob = 1073741824
+
+[access.user_rate_limits]
+bob = { up_bps = 1000000, down_bps = 0 }
+
+[access.user_ad_tags]
+alice = "cafebabecafebabecafebabecafebabe"
+
+# a per-user entry for somebody who is not in [access.users]
+[access.user_source_deny]
+ghost = ["198.51.100.0/24"]

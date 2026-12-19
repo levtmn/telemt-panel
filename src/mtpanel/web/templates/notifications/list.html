@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pagination %}
+{% from "notifications/_parts.html" import who, status, actions %}
+{% block title %}Уведомления{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+<link rel="stylesheet" href="/static/ops.css">
+<link rel="stylesheet" href="/static/notifications.css">
+{% endblock %}
+{% block scripts %}
+<script src="/static/ops.js" defer></script>
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
+  <h1 class="h3 mb-0">Уведомления</h1>
+  <span class="d-flex gap-2">
+    <a class="btn btn-outline-secondary btn-sm ops-btn-quiet" href="/notifications/announce">Рассылка</a>
+    <a class="btn btn-outline-secondary btn-sm ops-btn-quiet" href="/notifications/channels">Каналы уведомлений</a>
+  </span>
+</div>
+<p class="text-body-secondary">
+  Журнал всех сообщений панели: что и кому ушло, что ждёт отправки и что не дошло. Сообщения
+  пользователям никогда не отправляются повторно: если результат неизвестен, его можно только
+  отметить как проверенный вручную.
+</p>
+
+{% include "notifications/_summary.html" %}
+
+<form class="card card-body ops-filters mb-3" method="get" action="/notifications" role="search">
+  {% for name, label, options, current in [
+    ("status", "Статус", status_options, filters.status),
+    ("kind", "Получатель", kind_options, filters.kind),
+    ("channel", "Канал", channel_options, filters.channel),
+    ("template", "Шаблон", template_options, filters.template),
+  ] %}
+  <div>
+    <label class="form-label small mb-1" for="flt-{{ name }}">{{ label }}</label>
+    <select class="form-select form-select-sm{% if filters.errors[name] %} is-invalid{% endif %}" id="flt-{{ name }}" name="{{ name }}">
+      {% for value, text in options %}
+      <option value="{{ value }}"{% if value == current %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    {% if filters.errors[name] %}<div class="invalid-feedback d-block">{{ filters.errors[name] }}</div>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="ops-filter-actions">
+    <button class="btn btn-primary btn-sm" type="submit">Применить</button>
+    {% if filters.filtered or filters.errors %}<a class="btn btn-sm btn-outline-secondary ops-btn-quiet" href="/notifications">Сбросить</a>{% endif %}
+  </div>
+</form>
+
+{% if filters.errors %}
+<div class="alert alert-danger" role="alert">
+  Фильтры заданы неверно, уведомления не показаны. Исправьте отмеченные поля и повторите.
+</div>
+{% else %}
+<div class="ops-section-title">
+  <h2 id="h-journal">Журнал</h2>
+  <span class="ops-muted ops-small">Всего: {{ total_text }}</span>
+</div>
+{% if views %}
+<div class="ops-table-wrap">
+  <table class="table table-hover ops-table" aria-labelledby="h-journal">
+    <thead>
+      <tr>
+        <th scope="col">Время (МСК)</th>
+        <th scope="col">Шаблон</th>
+        <th scope="col">Канал</th>
+        <th scope="col">Получатель</th>
+        <th scope="col">Статус</th>
+        <th scope="col" class="ops-num">Попытки</th>
+        <th scope="col">Пользователь</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in views %}
+      <tr id="n-{{ v.row.id }}">
+        <td data-label="Время" class="ops-nowrap"><a href="/notifications/{{ v.row.id }}">{{ v.row.created_at|dt_msk }}</a><br><span class="ops-muted ops-small">{{ v.age }}</span></td>
+        <td data-label="Шаблон" class="ops-wrap">{% if v.template_known %}{{ v.template_label }}{% else %}<code>{{ v.template_label }}</code>{% endif %}{% if v.row.is_fallback %} <span class="badge ops-badge-outline">копия</span>{% endif %}</td>
+        <td data-label="Канал">{{ v.channel_label }}</td>
+        <td data-label="Получатель" class="ops-wrap mono">{{ v.row.recipient or "—" }}</td>
+        <td data-label="Статус">
+          <div class="ntf-who"><div>{{ status(v) }}</div>
+          {% if v.error_short %}<span class="ntf-error">{{ v.error_short }}</span>{% endif %}
+          <div class="ntf-act">{{ actions(v, action_labels, action_confirm, csrf_token, next_target) }}</div></div>
+        </td>
+        <td data-label="Попытки" class="ops-num">{{ v.row.attempts }}</td>
+        <td data-label="Пользователь" class="ops-wrap ntf-user-col">{{ who(v.row) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="mt-3">
+  {{ pagination(request, page, pages) }}
+</div>
+{% elif filters.filtered %}
+<div class="sys-empty">По этим фильтрам уведомлений нет.</div>
+{% else %}
+<div class="sys-empty">Журнал пока пуст: панель ещё ничего не отправляла.</div>
+{% endif %}
+{% endif %}
+{% endblock %}

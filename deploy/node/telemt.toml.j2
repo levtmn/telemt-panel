@@ -1,0 +1,46 @@
+include = "access/access.toml"
+[general]
+use_middle_proxy = {{ use_middle_proxy|tbool }}
+[general.modes]
+classic = false
+secure = false
+tls = true
+[general.links]
+show = []
+
+[server]
+port = {{ listen_port }}
+max_connections = {{ max_connections }}
+proxy_protocol = false
+proxy_protocol_header_timeout_ms = 500
+proxy_protocol_trusted_cidrs = {{ mirror_cidrs|tlist }}
+{% if client_mss %}
+client_mss = {{ client_mss|tstr }}
+{% endif %}
+
+[server.api]
+enabled = true
+listen = {{ api_listen|tstr }}
+whitelist = {{ api_whitelist|tlist }}
+auth_header = {{ api_auth|tstr }}
+read_only = false
+
+[[server.listeners]]
+ip = "0.0.0.0"
+port = {{ listen_port }}
+proxy_protocol = false
+announce = {{ public_ipv4|tstr }}
+{% for listener in mirror_listeners %}
+
+[[server.listeners]]
+ip = {{ listener.ip|tstr }}
+port = {{ listener.port }}
+proxy_protocol = true
+{% endfor %}
+
+[censorship]
+tls_domain = {{ tls_domain|tstr }}
+tls_domains = {{ mirror_domains|tlist }}
+mask = true
+tls_emulation = true
+tls_front_dir = "/var/lib/telemt/tlsfront"

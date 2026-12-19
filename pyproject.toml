@@ -1,0 +1,98 @@
+[project]
+name = "telemt-panel"
+version = "1.0.0"
+description = "Central control panel for a fleet of telemt MTProto proxy nodes"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "python-multipart>=0.0.18",
+  "jinja2>=3.1",
+  "sqlalchemy[asyncio]>=2.0",
+  "aiosqlite>=0.20",
+  "alembic>=1.13",
+  "httpx>=0.27",
+  "asyncssh>=2.17",
+  "aiogram>=3.13",
+  "argon2-cffi>=23.1",
+  "cryptography>=43",
+  "tomlkit>=0.13",
+  "aiosmtplib>=3.0",
+  "tzdata",
+  "python-dateutil>=2.9",
+  "babel>=2.15",
+  "segno>=1.6",
+  "zstandard>=0.23",
+  "pyrage>=1.2",
+  "typer>=0.12",
+  "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = [
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "pytest>=8",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=5",
+  "hypothesis>=6.100",
+  "time-machine>=2.14",
+  "respx>=0.21",
+  "pip-audit>=2.7",
+  "types-python-dateutil",
+  "pyyaml",
+  "playwright>=1.64.0",
+]
+
+[project.scripts]
+mtpanel = "mtpanel.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mtpanel"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "probe"]
+extend-exclude = ["migrations/versions", "docs", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC", "S", "RUF", "C4", "PT", "DTZ"]
+ignore = ["S608", "RUF012", "RUF001", "RUF002", "RUF003"]  # RUF00x: Russian UI text
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S311", "S108", "DTZ"]
+"probe/**" = ["S311"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/mtpanel", "probe"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+ignore_missing_imports = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["mtpanel.domain.*", "mtpanel.telemt.*"]
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra -q --strict-markers -m 'not contract and not docker and not e2e'"
+markers = [
+  "contract: runs against a real pinned telemt binary (nightly / on demand)",
+  "docker: needs a docker daemon (sshd + helper tests)",
+  "e2e: needs the dev VM (run via deploy/dev/verify.sh)",
+  "slow: slow test",
+]
+filterwarnings = ["error::RuntimeWarning"]

@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% from "user_stats/_chart.html" import chart_box %}
+{% block title %}Трафик{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/vendor/uPlot.min.css">
+<link rel="stylesheet" href="/static/stats.css">
+{% endblock %}
+{% block content %}
+<header class="stats-head">
+  <h1 class="h3 mb-1">Трафик</h1>
+  <p class="stats-fresh{% if fresh.stale %} is-stale{% endif %}" role="status">
+    {{ fresh.headline }}{% if traffic_updated_at %}. Трафик собирается раз в 5 минут, последний сбор: {{ traffic_updated_at|dt_msk }}{% endif %}
+  </p>
+</header>
+
+{% if fresh.warning %}
+<div class="alert alert-warning" role="alert">{{ fresh.warning }}</div>
+{% endif %}
+
+<nav class="stats-periods-nav" aria-label="Период">
+  {% for value, text, href in periods %}
+  <a class="btn btn-sm stats-btn-quiet{% if value == days %} active{% endif %}" href="{{ href }}"{% if value == days %} aria-current="page"{% endif %}>{{ text }}</a>
+  {% endfor %}
+  <span class="small text-body-secondary stats-period-range">{{ first_label }} — {{ last_label }} (МСК)</span>
+</nav>
+
+{% if not has_data %}
+<div class="card mb-3">
+  <div class="card-body stats-empty">
+    {% if fresh.no_data %}Пока нет данных: статистика трафика появится после первых сборов с нод.{% else %}За выбранный период данных о трафике нет.{% endif %}
+  </div>
+</div>
+{% else %}
+<div class="stats-chips" aria-label="Сводка">
+  <div class="stats-chip"><span class="stats-chip-count">{{ total_bytes|bytes_ru }}</span><span class="stats-chip-label">всего за {{ days }} дн.</span></div>
+  <div class="stats-chip"><span class="stats-chip-count">{{ nodes_with_data }}</span><span class="stats-chip-label">{{ nodes_with_data|plural("нода", "ноды", "нод") }} с данными</span></div>
+  {% if incomplete_days %}
+  <div class="stats-chip stats-chip-warning"><span class="stats-chip-count">{{ incomplete_days }}</span><span class="stats-chip-label">{{ incomplete_days|plural("день", "дня", "дней") }} с неполными данными</span></div>
+  {% endif %}
+</div>
+
+<section class="card mb-3" aria-labelledby="h-chart">
+  <div class="card-header" id="h-chart">Трафик по дням, по нодам</div>
+  <div class="card-body">
+    {% call chart_box("chart-traffic", "stack", chart_url, "Трафик по дням, столбцы по нодам", 300, "Нет данных за выбранный период.") %}
+    <table class="table table-sm stats-table" data-static>
+      <caption class="visually-hidden">Трафик по дням (сначала новые), по нодам</caption>
+      <thead>
+        <tr>
+          <th scope="col">День</th>
+          {% for name, slot in day_nodes %}<th scope="col" class="text-end">{{ name }}</th>{% endfor %}
+          <th scope="col" class="text-end">Всего</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in day_rows %}
+        <tr>
+          <th scope="row" class="nowrap">{{ row.label }} <span class="text-body-secondary">{{ row.weekday }}</span>
+            {% if row.is_today %}<span class="stats-note">(день не закончен)</span>{% endif %}
+            {% if row.incomplete %}<span class="stats-note stats-note-warn">(неполные данные)</span>{% endif %}
+          </th>
+          {% for cell in row.cells %}<td class="text-end">{{ cell|bytes_ru }}</td>{% endfor %}
+          <td class="text-end fw-semibold">{{ row.total|bytes_ru }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endcall %}
+    <p class="small text-body-secondary mt-2 mb-0">
+      Пустое место на графике — день без данных (не ноль). Точка у оси — на этот день у какой-то ноды опрос
+      не удался, и трафик за день может быть занижен. Сегодняшний день ещё не закончен.
+    </p>
+  </div>
+</section>
+
+<div class="row g-3 mb-3">
+  <div class="col-12">
+    <section class="card" aria-labelledby="h-nodes">
+      <div class="card-header" id="h-nodes">По нодам за период</div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0 stats-stack">
+          <thead>
+            <tr>
+              <th scope="col">Нода</th>
+              <th scope="col" class="text-end">Трафик</th>
+              <th scope="col" class="text-end">Доля</th>
+              <th scope="col" class="text-end">Дней с данными</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for node in node_totals %}
+            <tr>
+              <td data-label="Нода"><span class="stats-key stats-key-box stats-slot-{{ node.slot }}" aria-hidden="true"></span> {{ node.name }}</td>
+              <td data-label="Трафик" class="text-end fw-semibold">{{ node.bytes|bytes_ru }}</td>
+              <td data-label="Доля" class="text-end">
+                <div class="stats-share"><div class="progress" role="presentation"><div class="progress-bar {{ node.share_class }}"></div></div><span>{{ node.share_text }}</span></div>
+              </td>
+              <td data-label="Дней с данными" class="text-end">{{ node.days_with_data }}{% if node.days_incomplete %} <span class="stats-note stats-note-warn">({{ node.days_incomplete }} неполных)</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  <div class="col-12">
+    <section class="card" aria-labelledby="h-top">
+      <div class="card-header" id="h-top">Топ-{{ top_limit }} пользователей за период</div>
+      {% if top_users %}
+      <div class="table-responsive">
+        <table class="table table-sm mb-0 stats-stack">
+          <thead>
+            <tr>
+              <th scope="col" class="text-end">№</th>
+              <th scope="col">Пользователь</th>
+              <th scope="col" class="text-end">Трафик</th>
+              <th scope="col" class="text-end">Доля</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in top_users %}
+            <tr>
+              <td data-label="№" class="text-end text-body-secondary">{{ u.rank }}</td>
+              <td data-label="Пользователь" class="stats-cell-name">
+                <div class="stats-person">
+                  {% if u.user_link %}<a class="stats-person-name" href="/users/{{ u.user_id }}">{{ u.display_name or u.username }}</a>
+                  {% else %}<span class="stats-person-name">{{ u.display_name or u.username }}</span> <span class="badge text-bg-dark">удалён</span>{% endif %}
+                  <div class="mono text-body-secondary stats-person-login">{{ u.username }}</div>
+                </div>
+              </td>
+              <td data-label="Трафик" class="text-end fw-semibold">{{ u.bytes|bytes_ru }}</td>
+              <td data-label="Доля" class="text-end">
+                <div class="stats-share"><div class="progress" role="presentation"><div class="progress-bar {{ u.share_class }}"></div></div><span>{{ u.share_text }}</span></div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card-footer small text-body-secondary">Доля — от всего трафика нод за период. Служебный пользователь проверок в список не входит.</div>
+      {% else %}
+      <div class="card-body stats-empty">За период нет данных о трафике пользователей.</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/uPlot.iife.min.js" defer></script>
+<script src="/static/charts.js" defer></script>
+{% endblock %}

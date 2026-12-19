@@ -1,0 +1,28 @@
+{#- The chart box shared by /traffic and the user card (script: static/charts.js).
+    `kind` is line | bars | stack; `url` returns the JSON described in charts.js.
+    `{% call chart_box(...) %}table{% endcall %}` puts a server-rendered table into the text
+    alternative (charts.js then leaves it alone); without a call block it builds one from the JSON. -#}
+{% macro chart_box(id, kind, url, label, height=260, empty="Нет данных за выбранный период.") %}
+<div class="stats-chart">
+  <div class="stats-plot" id="{{ id }}" data-chart="{{ kind }}" data-url="{{ url }}"
+       data-height="{{ height }}" data-empty="{{ empty }}" role="group" aria-label="{{ label }}">
+    <span class="stats-state stats-state-loading">Загрузка графика…</span>
+  </div>
+  <noscript><p class="small text-body-secondary mb-2">Для графика нужен JavaScript.</p></noscript>
+  <details class="stats-details" data-chart-details>
+    <summary>Таблица значений</summary>
+    <div class="stats-table-wrap">{% if caller is defined %}{{ caller() }}{% endif %}</div>
+  </details>
+</div>
+{% endmacro %}
+
+{#- Period buttons for a chart: `options` are (value, label, url) triples; the first is pressed. -#}
+{% macro period_switch(target_id, options, name) %}
+<div class="btn-group btn-group-sm stats-periods" role="group" aria-label="{{ name }}" data-chart-switch-group>
+  {% for value, text, url in options %}
+  <button type="button" class="btn stats-btn-quiet{% if loop.first %} active{% endif %}"
+          data-chart-switch="#{{ target_id }}" data-chart-url="{{ url }}"
+          aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ text }}</button>
+  {% endfor %}
+</div>
+{% endmacro %}

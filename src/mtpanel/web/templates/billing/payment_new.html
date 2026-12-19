@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, textarea_field %}
+{% from "billing/_parts.html" import general_errors, pick %}
+{% block title %}Записать платёж: {{ row.display_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/users.css">
+<link rel="stylesheet" href="/static/billing.css">
+{% endblock %}
+{% block content %}
+{% set base = "/users/" ~ row.id %}
+<nav class="mb-2"><a href="{{ base }}">← {{ row.display_name }}</a></nav>
+<h1 class="h3 mb-1">Записать платёж</h1>
+<p class="text-body-secondary mb-3">
+  <span class="mono">{{ row.username }}</span> · {{ row.display_name }}.
+  Платёж без продления (например, предоплата): <strong>срок пользователя не изменится</strong>
+  (сейчас: {% if row.expires_at %}действует до {{ row.expires_at|expiry_ru }}{% else %}без срока{% endif %}).
+  Чтобы продлить, используйте <a href="{{ base }}/renew">«Продлить»</a>.
+</p>
+
+{{ general_errors(form.general) }}
+{% if form.errors %}
+<div class="alert alert-danger" role="alert" id="action-error">Платёж не записан. Исправьте отмеченные поля.</div>
+{% endif %}
+
+<div class="card form-card billing-form-card">
+  <div class="card-body">
+    <form method="post" action="{{ base }}/payments/new">
+      {{ csrf_input(csrf_token) }}
+      <div class="billing-form-grid">
+        {{ field("amount", "Сумма", value=values.get("amount", ""), error=form.errors.get("amount"), required=True,
+                 inputmode="decimal", autocomplete="off", maxlength=14, help="Например 300 или 300,50.") }}
+        {{ pick("currency", "Валюта", [("RUB", "RUB (₽)")], values.get("currency", "RUB"), error=form.errors.get("currency")) }}
+        {{ pick("method", "Способ оплаты", methods, values.get("method", "cash"), error=form.errors.get("method")) }}
+        {{ field("paid_on", "Дата оплаты", value=values.get("paid_on", ""), type="date",
+                 error=form.errors.get("paid_on"), min="2000-01-01") }}
+        <div class="billing-wide">
+          {{ pick("plan_id", "За какой тариф (необязательно)", plan_options, values.get("plan_id", ""), error=form.errors.get("plan_id")) }}
+        </div>
+        <div class="billing-wide">
+          {{ field("payer_note", "Кто платил (необязательно)", value=values.get("payer_note", ""),
+                   error=form.errors.get("payer_note"), maxlength=200, autocomplete="off") }}
+        </div>
+        <div class="billing-wide">
+          {{ textarea_field("comment", "Комментарий (необязательно)", value=values.get("comment", ""),
+                            error=form.errors.get("comment"), rows=2, maxlength=500) }}
+        </div>
+      </div>
+      <div class="billing-actions">
+        <button class="btn btn-primary" type="submit">Записать платёж</button>
+        <a class="btn users-btn-quiet" href="{{ base }}">Отмена</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/users.js" defer></script>
+{% endblock %}

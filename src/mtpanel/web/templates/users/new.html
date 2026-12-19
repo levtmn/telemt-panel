@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, textarea_field %}
+{% from "users/_parts.html" import observe_banner, category_field, general_errors %}
+{% block title %}Новый пользователь{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/users.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/users">← Пользователи</a></nav>
+<h1 class="h3 mb-3">Новый пользователь</h1>
+{{ observe_banner(observe_text) }}
+
+{% if plans_missing %}
+<div class="alert alert-warning" role="alert">
+  Нет ни одного активного тарифа. Сначала создайте тариф на странице <a href="/plans">«Тарифы»</a>,
+  затем вернитесь сюда.
+</div>
+{% endif %}
+
+<div class="card form-card users-form-card">
+  <div class="card-body">
+    <form method="post" action="/users">
+      {{ csrf_input(csrf_token) }}
+      {{ general_errors(form.general) }}
+      {{ field("username", "Логин", autocapitalize="none", spellcheck=false, value=form.values.get("username", ""), required=True,
+               error=form.errors.get("username"), maxlength=64, autocomplete="off", autofocus=True,
+               help="Латинские буквы, цифры, «_», «.» и «-», от 1 до 64 символов. Логин нельзя изменить и нельзя использовать повторно.") }}
+      {{ field("display_name", "Имя", value=form.values.get("display_name", ""), required=True,
+               error=form.errors.get("display_name"), maxlength=200,
+               help="Как вы называете этого человека: показывается в списках.") }}
+
+      <div class="mb-3">
+        <label class="form-label" for="f-plan_id">Тариф <span class="text-danger" aria-hidden="true">*</span></label>
+        <select class="form-select{% if form.errors.get('plan_id') %} is-invalid{% endif %}" id="f-plan_id" name="plan_id"
+                data-follows-expiry required{% if plans_missing %} disabled{% endif %}>
+          {% for option in plan_options %}
+          <option value="{{ option.id }}" data-period-end="{{ option.period_end }}"{% if option.id|string == form.values.get("plan_id", "") %} selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+        </select>
+        {% if form.errors.get("plan_id") %}<div class="invalid-feedback">{{ form.errors.get("plan_id") }}</div>{% endif %}
+      </div>
+
+      {{ field("expires_on", "Срок действия", value=form.values.get("expires_on", ""), type="date",
+               error=form.errors.get("expires_on"), min="2000-01-01", max="2100-12-31",
+               help="Доступ действует до 23:59 по Москве выбранной даты. По умолчанию это сегодняшняя дата плюс период тарифа. Очистите поле, чтобы сделать бессрочно.") }}
+      {{ field("email", "E-mail", value=form.values.get("email", ""), type="email",
+               error=form.errors.get("email"), maxlength=254, autocomplete="off") }}
+      {{ category_field(form.values.get("category", ""), form.errors.get("category"), categories) }}
+      {{ textarea_field("notes", "Заметки", value=form.values.get("notes", ""),
+                        error=form.errors.get("notes"), rows=3, maxlength=4000) }}
+      {{ field("devices_override", "Лимит устройств (необязательно)", value=form.values.get("devices_override", ""),
+               type="number", error=form.errors.get("devices_override"), min=1, max=1000, inputmode="numeric",
+               help="Пусто — берётся число устройств из тарифа. Подключения не ограничиваются: превышение только отмечается.") }}
+
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit"{% if plans_missing %} disabled{% endif %}>Создать пользователя</button>
+        <a class="btn users-btn-quiet" href="/users">Отмена</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/users.js" defer></script>
+{% endblock %}

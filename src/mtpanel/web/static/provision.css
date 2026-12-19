@@ -1,0 +1,72 @@
+/* Styles of the provisioning screens (server card panel, rollouts). Bootstrap's variables carry the
+   light and dark palettes, so no colour is hard-coded (AA contrast comes from the --bs-*-emphasis
+   tokens). CSP is style-src 'self': no inline styles. */
+
+.prov-key {
+  font-size: 0.85rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.25rem;
+}
+
+.prov-steps > li::marker {
+  font-weight: 600;
+}
+
+.prov-job + .prov-job {
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.prov-step,
+.prov-when {
+  color: var(--bs-secondary-color);
+  font-size: 0.85rem;
+}
+
+.prov-error {
+  color: var(--bs-danger-text-emphasis);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.prov-log,
+.prov-diff {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--bs-body-color);
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.25rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prov-diff {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.prov-rollout-node {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.prov-hash {
+  font-family: var(--bs-font-monospace);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+  .prov-log,
+  .prov-diff {
+    max-height: 16rem;
+  }
+}

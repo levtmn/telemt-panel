@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field %}
+{% block title %}Вход{% endblock %}
+{% block content %}
+<div class="card login-card shadow-sm">
+  <div class="card-body">
+    <h1 class="h4 mb-3">Вход в панель</h1>
+    {% if info %}
+    <div class="alert alert-info" role="status">{{ info }}</div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-danger" role="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/login">
+      {{ csrf_input(csrf_token) }}
+      <input type="hidden" name="next" value="{{ next or '' }}">
+      {{ field("username", "Имя пользователя", autocapitalize="none", spellcheck=false, value=username or "", autocomplete="username", required=True, autofocus=not username, maxlength=64) }}
+      {{ field("password", "Пароль", type="password", autocomplete="current-password", required=True, autofocus=(username or '')|length > 0, maxlength=1024) }}
+      <button class="btn btn-primary w-100" type="submit">Войти</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, textarea_field %}
+{% from "billing/_parts.html" import general_errors, check, pick %}
+{% block title %}Продление: {{ row.display_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/users.css">
+<link rel="stylesheet" href="/static/billing.css">
+{% endblock %}
+{% block content %}
+{% set base = "/users/" ~ row.id %}
+<nav class="mb-2"><a href="{{ base }}">← {{ row.display_name }}</a></nav>
+<h1 class="h3 mb-1">Продлить доступ</h1>
+<p class="text-body-secondary mb-3">
+  <span class="mono">{{ row.username }}</span> · {{ row.display_name }}.
+  Сейчас: {% if row.expires_at %}действует до {{ row.expires_at|expiry_ru }}{% else %}без срока{% endif %}{% if row.expired %}, срок истёк{% endif %}.
+</p>
+
+{% if form.general %}
+<div class="alert alert-danger" role="alert" id="action-error">
+  {% for message in form.general %}<div>{{ message }}</div>{% endfor %}
+  <a class="alert-link" href="{{ base }}">Открыть карточку пользователя</a>
+</div>
+{% elif form.errors %}
+<div class="alert alert-danger" role="alert" id="action-error">
+  Продление не выполнено. Исправьте отмеченные поля.
+</div>
+{% endif %}
+
+{% if row.status == "disabled" %}
+<div class="alert alert-warning" role="note">
+  Пользователь отключён{% if s.disabled_reason %} (причина: {{ {"admin": "по решению администратора", "payment_rejected": "платёж отклонён", "abuse": "нарушение правил"}.get(s.disabled_reason, s.disabled_reason) }}){% endif %}.
+  Продление изменит срок, но доступ вернётся только с отметкой «Включить доступ».
+</div>
+{% endif %}
+
+{% if s.requires_plan_choice %}
+<div class="alert alert-info" role="note">
+  У пользователя нет назначенного тарифа («Импорт (не назначен)»). Выберите тариф и проверьте дату.
+</div>
+{% endif %}
+
+{% if today_href and not base_is_today %}
+<p class="billing-hint">
+  <span>Срок истёк {{ s.old_date|date_ru }}. Новая дата посчитана от старой.</span>
+  <a href="{{ today_href }}">Считать от сегодня</a>
+  {% if s.alt_new_date %}<span class="text-body-secondary">({{ s.alt_new_date|date_ru }})</span>{% endif %}
+</p>
+{% elif old_href and base_is_today %}
+<p class="billing-hint">
+  <span>Новая дата посчитана от сегодняшнего дня.</span>
+  <a href="{{ old_href }}">Считать от старой даты</a>
+</p>
+{% endif %}
+
+{% if show_preview %}
+<section class="billing-preview" aria-labelledby="h-preview">
+  <h2 class="h6" id="h-preview">Что произойдёт</h2>
+  <dl>
+    {% for line in preview %}
+    <dt>{{ line.label }}</dt>
+    <dd{% if line.tone == "warning" %} class="billing-warn"{% elif line.tone == "danger" %} class="billing-bad"{% endif %}>{{ line.text }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
+
+<div class="card form-card billing-form-card">
+  <div class="card-body">
+    <form method="post" action="{{ base }}/renew">
+      {{ csrf_input(csrf_token) }}
+      <input type="hidden" name="prev_expires_at" value="{{ values.get('prev_expires_at', '') }}">
+      <input type="hidden" name="base" value="{{ values.get('base', 'old') }}">
+
+      <fieldset class="billing-fieldset">
+        <legend>Срок и тариф</legend>
+        <div class="mb-3">
+          <label class="form-label" for="f-plan_id">Тариф <span class="text-danger" aria-hidden="true">*</span></label>
+          <select class="form-select{% if form.errors.get('plan_id') %} is-invalid{% endif %}" id="f-plan_id" name="plan_id"
+                  data-follows-expiry required
+                  {%- if form.errors.get('plan_id') %} aria-invalid="true" aria-describedby="e-plan_id"{% endif %}>
+            {% if s.requires_plan_choice or not values.get("plan_id") %}
+            <option value="">Выберите тариф</option>
+            {% endif %}
+            {% for option in plan_options %}
+            <option value="{{ option.id }}" data-period-end="{{ option.period_end }}"{% if option.id|string == values.get("plan_id", "") %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </select>
+          {% if form.errors.get("plan_id") %}<div class="invalid-feedback" id="e-plan_id">{{ form.errors.get("plan_id") }}</div>{% endif %}
+        </div>
+        {{ field("expires_on", "Новый срок", value=values.get("expires_on", ""), type="date",
+                 error=form.errors.get("expires_on"), min="2000-01-01", max="2100-12-31",
+                 help="Доступ действует до 23:59 по Москве этой даты. Пусто — бессрочно (только для бесплатного тарифа).") }}
+        {% if confirm_needed %}
+        {{ check("confirm_past", "Дата не позже сегодняшней: доступ будет закрыт сразу, подтверждаю",
+                 error=form.errors.get("confirm_past"), checked=values.get("confirm_past") == "1") }}
+        {% endif %}
+        {% if s.can_enable_access %}
+        {{ check("enable_access", "Включить доступ", checked=values.get("enable_access") == "1",
+                 help="Пользователь отключён. Без отметки он останется отключённым, а срок всё равно изменится.") }}
+        {% endif %}
+      </fieldset>
+
+      <fieldset class="billing-fieldset">
+        <legend>Оплата</legend>
+        {{ check("no_payment", "Без оплаты (подарок, исправление): платёж не записывается",
+                 checked=values.get("no_payment") == "1") }}
+        <div class="billing-form-grid">
+          {{ field("amount", "Сумма", value=values.get("amount", ""), error=form.errors.get("amount"),
+                   inputmode="decimal", autocomplete="off", maxlength=14,
+                   help=("По тарифу: " ~ price_hint ~ ". Например 300 или 300,50.") if price_hint else "Например 300 или 300,50.") }}
+          {{ pick("currency", "Валюта", [("RUB", "RUB (₽)")], values.get("currency", "RUB"), error=form.errors.get("currency")) }}
+          {{ pick("method", "Способ оплаты", methods, values.get("method", "cash"), error=form.errors.get("method")) }}
+          {{ field("paid_on", "Дата оплаты", value=values.get("paid_on", ""), type="date",
+                   error=form.errors.get("paid_on"), min="2000-01-01") }}
+          <div class="billing-wide">
+            {{ field("payer_note", "Кто платил (необязательно)", value=values.get("payer_note", ""),
+                     error=form.errors.get("payer_note"), maxlength=200, autocomplete="off") }}
+          </div>
+          <div class="billing-wide">
+            {{ textarea_field("comment", "Комментарий (необязательно)", value=values.get("comment", ""),
+                              error=form.errors.get("comment"), rows=2, maxlength=500) }}
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="billing-actions">
+        <button class="btn btn-primary" type="submit" name="intent" value="save">Продлить</button>
+        <button class="btn users-btn-quiet" type="submit" name="intent" value="preview" formnovalidate>Показать результат</button>
+        <a class="btn users-btn-quiet" href="{{ base }}">Отмена</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/users.js" defer></script>
+{% endblock %}

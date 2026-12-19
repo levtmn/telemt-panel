@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, select_field, checkbox_field %}
+{% from "plans/_parts.html" import kind_badge, active_badge, devices_text, period_text, price_text, general_errors, confirm_checkbox %}
+{% set editing = mode == "edit" %}
+{% block title %}{% if editing %}Тариф «{{ plan.name }}»{% else %}Новый тариф{% endif %}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/plans">← Тарифы</a></nav>
+<h1 class="h3 mb-3">{% if editing %}{{ plan.name }}{% else %}Новый тариф{% endif %}</h1>
+{% if delete_error or confirm_error %}
+<div class="alert alert-danger" role="alert">
+  <strong>Тариф не удалён.</strong> {{ delete_error or confirm_error }} <a href="#delete">К форме удаления</a>
+</div>
+{% endif %}
+
+{% if editing and plan.is_system %}
+<div class="card cat-form-card">
+  <div class="card-body">
+    <p class="mb-3">
+      <span class="badge text-bg-dark">Системный, только чтение</span>
+    </p>
+    <p>
+      В этот тариф попадают пользователи, у которых тариф ещё не назначен: после импорта из старой
+      панели или при приёме с ноды. Назначьте им настоящий тариф в карточке пользователя.
+    </p>
+    <p class="mb-3">Его нельзя изменять, отключать и удалять.</p>
+    <dl class="cat-facts">
+      <dt>Код</dt><dd class="mono">{{ plan.code }}</dd>
+      <dt>Тип</dt><dd>{{ kind_badge(plan.kind) }}</dd>
+      <dt>Устройства</dt><dd>{{ devices_text(plan.devices) }}</dd>
+      <dt>Период</dt><dd>{{ period_text(plan.period_unit, plan.period_count) }}</dd>
+      <dt>Пользователей</dt><dd>{{ plan.users_count }}</dd>
+    </dl>
+    <a class="btn cat-btn-quiet" href="/plans">К списку тарифов</a>
+  </div>
+</div>
+{% else %}
+<div class="card cat-form-card">
+  <div class="card-body">
+    <form method="post" action="{% if editing %}/plans/{{ plan.id }}{% else %}/plans{% endif %}">
+      {{ csrf_input(csrf_token) }}
+      {{ general_errors(form.general) }}
+
+      {% if editing %}
+      <div class="mb-3">
+        <div class="form-label">Код</div>
+        <div class="mono">{{ plan.code }}</div>
+        <div class="form-text">Код нельзя изменить: на него ссылаются импорт и бот.</div>
+      </div>
+      {% else %}
+      {{ field("code", "Код", autocapitalize="none", spellcheck=false, value=form.values.get("code", ""), required=True,
+               error=form.errors.get("code"), maxlength=32, autocomplete="off", autofocus=True,
+               help="Латинские строчные буквы, цифры, «-» и «_», до 32 символов, например m1d2. Задаётся один раз и не меняется.") }}
+      {% endif %}
+      {{ field("name", "Название", value=form.values.get("name", ""), required=True,
+               error=form.errors.get("name"), maxlength=100, autocomplete="off",
+               help="Так тариф виден в списках и при выборе у пользователя.") }}
+
+      {{ select_field("kind", "Тип", kind_options, value=form.values.get("kind", "paid"),
+                      error=form.errors.get("kind"), required=True,
+                      help="Платный продлевается после оплаты. Бесплатный не требует оплаты (цена 0), срок можно не ограничивать. Пробный даёт короткий период на пробу.") }}
+
+      <div class="row g-3">
+        <div class="col-sm-6">
+          {{ field("devices", "Устройств", value=form.values.get("devices", ""), type="number",
+                   error=form.errors.get("devices"), min=1, max=1000, inputmode="numeric",
+                   help="Пусто — без лимита. Лимит никогда не блокирует подключения: превышение только отмечается и сообщается администратору.") }}
+        </div>
+        <div class="col-sm-6">
+          {{ field("sort_order", "Порядок в списках", value=form.values.get("sort_order", ""), type="number",
+                   error=form.errors.get("sort_order"), min=-1000000, max=1000000, inputmode="numeric",
+                   help="Меньше число — выше в списке.") }}
+        </div>
+      </div>
+
+      <div class="row g-3">
+        <div class="col-sm-6">
+          {{ field("period_count", "Период продления", value=form.values.get("period_count", ""), type="number",
+                   error=form.errors.get("period_count"), min=1, max=3650, inputmode="numeric",
+                   help="На сколько продлевается доступ. Пусто вместе с единицей — без периода.") }}
+        </div>
+        <div class="col-sm-6">
+          {{ select_field("period_unit", "Единица периода", unit_options, value=form.values.get("period_unit", ""),
+                          error=form.errors.get("period_unit"),
+                          help="Месяцы считаются по календарю, дни — по числу суток.") }}
+        </div>
+      </div>
+
+      <div class="row g-3">
+        <div class="col-sm-6">
+          {{ field("price", "Цена", value=form.values.get("price", ""), type="text",
+                   error=form.errors.get("price"), maxlength=14, inputmode="decimal", autocomplete="off",
+                   help="В основных единицах валюты: 300 или 299,50. Для бесплатного тарифа — 0 или пусто.") }}
+        </div>
+        <div class="col-sm-6">
+          {{ select_field("currency", "Валюта", currency_options, value=form.values.get("currency", "RUB"),
+                          error=form.errors.get("currency"), required=True) }}
+        </div>
+      </div>
+
+      {{ checkbox_field("is_active", "Активен", checked=form.values.get("is_active") == "1",
+                        help="Неактивный тариф нельзя назначить новым пользователям; у тех, кто на нём уже есть, он остаётся.") }}
+      {% if form.errors.get("is_active") %}<div class="text-danger small mb-3">{{ form.errors.get("is_active") }}</div>{% endif %}
+      {{ checkbox_field("bot_visible", "Показывать в боте", checked=form.values.get("bot_visible") == "1",
+                        help="Публичный бот появится на втором этапе; флаг можно выставить заранее. Работает только для активного тарифа.") }}
+      {% if form.errors.get("bot_visible") %}<div class="text-danger small mb-3">{{ form.errors.get("bot_visible") }}</div>{% endif %}
+
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">{% if editing %}Сохранить{% else %}Создать тариф{% endif %}</button>
+        <a class="btn cat-btn-quiet" href="/plans">Отмена</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if editing %}
+<div class="card cat-form-card mt-4">
+  <div class="card-header">Состояние тарифа</div>
+  <div class="card-body">
+    <p class="mb-1">Пользователей на тарифе: <strong>{{ plan.users_count }}</strong>
+      {% if plan.users_count %}(<a href="/users?plan={{ plan.id }}">показать</a>){% endif %}</p>
+    <p class="text-body-secondary small">Тариф {% if plan.is_active %}активен{% else %}отключён{% endif %}.</p>
+    {% if plan.is_active %}
+    <form method="post" action="/plans/{{ plan.id }}/deactivate" data-confirm="Отключить тариф? Пользователи сохранят его, но новым назначить его будет нельзя.">
+      {{ csrf_input(csrf_token) }}
+      <button class="btn cat-btn-quiet" type="submit">Отключить тариф</button>
+      <div class="form-text">Обратимо: включить снова можно галочкой «Активен» выше.</div>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card cat-form-card cat-danger-card mt-4" id="delete">
+  <div class="card-header">Удаление</div>
+  <div class="card-body">
+    {% if delete_error %}
+    <div class="alert alert-danger" role="alert">{{ delete_error }}</div>
+    {% endif %}
+    {% if plan.users_count %}
+    <p class="mb-0">
+      Удалить тариф нельзя: он назначен {{ plan.users_count|count_ru("пользователю", "пользователям", "пользователям") }}.
+      Вместо удаления отключите тариф: пользователи сохранят его, а новым назначить его будет нельзя.
+    </p>
+    {% else %}
+    <p>
+      Удаление необратимо. Оно возможно, только пока на тариф не ссылаются пользователи (в том числе
+      удалённые), платежи и история сроков; иначе отключите тариф.
+    </p>
+    <form method="post" action="/plans/{{ plan.id }}/delete">
+      {{ csrf_input(csrf_token) }}
+      {{ confirm_checkbox("confirm", "Да, удалить тариф «" ~ plan.name ~ "»", error=confirm_error) }}
+      <button class="btn btn-outline-danger" type="submit">Удалить тариф</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

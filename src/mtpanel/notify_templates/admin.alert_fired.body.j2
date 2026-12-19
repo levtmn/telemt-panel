@@ -1,0 +1,6 @@
+{{ severity_mark }} {{ severity_word }}: {{ title }}
+{% for line in details_lines %}
+{{ line }}
+{% endfor %}
+Сработало: {{ fired_at_text }}
+{{ rule }} · {{ subject_key }} · №{{ alert_id }}

@@ -1,0 +1,1996 @@
+#!/usr/bin/env python3
+"""mtpanel-node: the node-side helper of telemt-panel (design 10.1, 10.2, 1.4, 7.4).
+
+One file, Python 3.11+ standard library only. It is installed by bootstrap (as root) at
+/usr/local/sbin/mtpanel-node and runs in three ways:
+
+  mtpanel-node --ssh          forced command of the panel's SSH key (via ``sudo -n``): the
+                              command line is taken from $SSH_ORIGINAL_COMMAND, split with
+                              shlex.split and NEVER given to a shell
+  mtpanel-node <verb> [args]  local use by root (bootstrap, operators)
+  mtpanel-node expire-sweep   run by mtpanel-expire.timer as uid ``telemt`` (design 7.4)
+
+Verbs (all arguments are checked against fixed patterns; anything else is refused with exit
+code 2 and a one-line message that never echoes the input):
+
+  facts                                   JSON facts about the host and the telemt install
+  put-binary <ver> <sha256>               stdin (<= 64 MiB) -> /opt/telemt/versions/<ver>/telemt
+  put-config <sha256>                     stdin (<= 1 MiB) -> /etc/telemt/telemt.toml (old -> .prev)
+  put-access <sha256>                     stdin (<= 1 MiB) -> access/access.toml, telemt stopped
+  read-config                             the root config, secrets and [access*] tables removed
+  install-unit                            telemt.service, mtpanel-nft.service, mtpanel-expire.*
+  activate <ver>                          current -> <ver>, restart telemt, keep 3 versions
+  start|stop|restart|enable|disable       systemctl <verb> telemt.service
+  status                                  JSON state of telemt.service
+  rollback-config                         telemt.toml.prev -> telemt.toml, restart telemt
+  apply-firewall --listen-port N --mirror-port N [--mirror-ip IP]...
+  journal <n>                             last n (1..500) telemt journal lines, secrets masked
+  expire-sweep                            disable every expired telemt user (design 7.4)
+
+There is no deletion verb. Files arrive only on stdin with a size limit and are verified by
+sha256 BEFORE anything is moved into place. Root only writes inside root-owned directories (a
+temporary file in the SAME directory, fsync, rename). Everything below telemt-owned paths is
+written by a child process started through ``setpriv`` as the unprivileged user ``telemt``.
+
+Exit codes: 0 ok, 1 the operation failed, 2 refused (invalid verb / arguments / environment),
+3 refused (precondition: not root, telemt active, missing file, busy), 4 input rejected (size,
+sha256 or content check failed; nothing was written).
+
+Environment overrides exist ONLY for tests and are honoured only when MTPANEL_NODE_ROOT is set
+(a non-production prefix, never "/"): see deploy/node/README.md.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import glob
+import grp
+import hashlib
+import ipaddress
+import json
+import os
+import platform
+import pwd
+import re
+import secrets
+import selectors
+import shlex
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import IO, Any
+
+HELPER_VERSION = "1.0.0"
+
+EXIT_OK = 0
+EXIT_FAILED = 1
+EXIT_REFUSED = 2
+EXIT_PRECONDITION = 3
+EXIT_REJECTED = 4
+
+MAX_BINARY = 64 * 1024 * 1024
+MAX_TEXT = 1024 * 1024
+MAX_JOURNAL_LINES = 500
+KEEP_VERSIONS = 3
+MAX_MIRROR_IPS = 64
+MAX_RAW_COMMAND = 8192
+MAX_TOKENS = 160
+MAX_TOKEN_LEN = 64
+CHUNK = 1024 * 1024
+
+TELEMT_UNIT = "telemt.service"
+NFT_UNIT = "mtpanel-nft.service"
+EXPIRE_SERVICE = "mtpanel-expire.service"
+EXPIRE_TIMER = "mtpanel-expire.timer"
+MANAGED_MARKER = "# Managed by mtpanel-node install-unit"
+
+HUB_AWG_IP = "10.66.0.1"
+AWG_IFACE = "awg0"
+
+# Expire-sweep limits (design 7.4 and the work package): bounded work per run.
+SWEEP_MAX_USERS = 2000
+SWEEP_BUDGET_SECONDS = 50.0
+SWEEP_HTTP_TIMEOUT = 5.0
+SWEEP_MIN_CALL_SECONDS = 1.0  # do not start a call with less budget left than this
+SWEEP_MAX_CONFIG_BYTES = 8 * 1024 * 1024
+DEFAULT_API_PORT = 9091
+
+VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+", re.ASCII)
+SHA_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
+PORT_RE = re.compile(r"[1-9][0-9]{0,4}", re.ASCII)
+JOURNAL_N_RE = re.compile(r"[1-9][0-9]{0,2}", re.ASCII)
+USER_NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}", re.ASCII)
+TOKEN_RE = re.compile(r"[A-Za-z0-9._:-]{1,64}", re.ASCII)
+RAW_COMMAND_RE = re.compile(r"[\x20-\x7e]{1,%d}" % MAX_RAW_COMMAND)  # noqa: UP031
+
+_TOOLS: dict[str, tuple[str, ...]] = {
+    "systemctl": ("/usr/bin/systemctl", "/bin/systemctl"),
+    "setpriv": ("/usr/bin/setpriv", "/bin/setpriv"),
+    "nft": ("/usr/sbin/nft", "/sbin/nft", "/usr/bin/nft"),
+    "journalctl": ("/usr/bin/journalctl", "/bin/journalctl"),
+    "timeout": ("/usr/bin/timeout", "/bin/timeout"),
+    "ufw": ("/usr/sbin/ufw", "/sbin/ufw"),
+    "firewall-cmd": ("/usr/bin/firewall-cmd", "/bin/firewall-cmd"),
+}
+_CHILD_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+class HelperError(Exception):
+    """A refusal or failure with a fixed one-line message (never built from raw input)."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def refuse(message: str) -> HelperError:
+    return HelperError(EXIT_REFUSED, message)
+
+
+# ----------------------------------------------------------------------------------------
+# Settings (paths, commands, test-only overrides)
+# ----------------------------------------------------------------------------------------
+
+
+class Settings:
+    """Paths and commands. Overrides are honoured only when MTPANEL_NODE_ROOT is set."""
+
+    def __init__(self, env: Mapping[str, str]) -> None:
+        raw = env.get("MTPANEL_NODE_ROOT", "")
+        self.env = env
+        self.test_mode = bool(raw)
+        if raw:
+            if (
+                not raw.startswith("/")
+                or raw.strip("/") == ""
+                or any(ord(c) < 0x20 or ord(c) == 0x7F for c in raw)
+            ):
+                raise refuse("MTPANEL_NODE_ROOT must be an absolute directory other than /")
+            self.root = raw.rstrip("/")
+        else:
+            self.root = ""
+        self.uid_check = not (self.test_mode and env.get("MTPANEL_NODE_UID_CHECK") == "0")
+        self.root_uid = os.geteuid() if self.test_mode else 0
+        self.root_gid = os.getegid() if self.test_mode else 0
+
+    def path(self, absolute: str) -> str:
+        return self.root + absolute
+
+    def tool(self, name: str) -> str:
+        if self.test_mode:
+            override = self.env.get("MTPANEL_NODE_" + name.upper().replace("-", "_"))
+            if override:
+                return override
+        candidates = _TOOLS[name]
+        for candidate in candidates:
+            if os.path.exists(candidate):
+                return candidate
+        return candidates[0]
+
+    def number(self, name: str, default: float) -> float:
+        """A numeric test override (honoured only in test mode)."""
+        if self.test_mode:
+            raw = self.env.get(name)
+            if raw:
+                try:
+                    return float(raw)
+                except ValueError:
+                    return default
+        return default
+
+    def now(self) -> int:
+        if self.test_mode:
+            raw = self.env.get("MTPANEL_NODE_NOW")
+            if raw and re.fullmatch(r"-?[0-9]{1,12}", raw):
+                return int(raw)
+        return int(time.time())
+
+    def telemt_ids(self) -> tuple[int, int]:
+        """(uid, gid) of the telemt user and group."""
+        if self.test_mode:
+            uid_raw = self.env.get("MTPANEL_NODE_TELEMT_UID", "")
+            gid_raw = self.env.get("MTPANEL_NODE_TELEMT_GID", "")
+            uid = int(uid_raw) if uid_raw.isdigit() else os.geteuid()
+            gid = int(gid_raw) if gid_raw.isdigit() else os.getegid()
+            return uid, gid
+        try:
+            uid = pwd.getpwnam("telemt").pw_uid
+            gid = grp.getgrnam("telemt").gr_gid
+        except KeyError:
+            raise HelperError(
+                EXIT_PRECONDITION, "the user or group telemt does not exist (run bootstrap)"
+            ) from None
+        return uid, gid
+
+    def child_env(self) -> dict[str, str]:
+        env = {"PATH": _CHILD_PATH, "LC_ALL": "C", "LANG": "C", "SYSTEMD_COLORS": "0"}
+        if self.test_mode:
+            for key, value in self.env.items():
+                if key.startswith(("MTPANEL_NODE_", "MTPANEL_FAKE_")):
+                    env[key] = value
+        return env
+
+
+# ----------------------------------------------------------------------------------------
+# Argument validation (pure functions; every message is fixed text)
+# ----------------------------------------------------------------------------------------
+
+
+def split_ssh_command(raw: str) -> list[str]:
+    """Split $SSH_ORIGINAL_COMMAND: printable ASCII only, shlex.split, no shell."""
+    if not RAW_COMMAND_RE.fullmatch(raw):
+        raise refuse("refused: the command has invalid characters or a bad length")
+    try:
+        tokens = shlex.split(raw)
+    except ValueError:
+        raise refuse("refused: the command cannot be parsed") from None
+    if not tokens:
+        raise refuse("refused: empty command")
+    return tokens
+
+
+def check_tokens(tokens: Sequence[str]) -> None:
+    if len(tokens) > MAX_TOKENS:
+        raise refuse("refused: too many arguments")
+    for token in tokens:
+        if not TOKEN_RE.fullmatch(token):
+            raise refuse("refused: an argument has invalid characters or a bad length")
+
+
+def parse_version(token: str) -> str:
+    if len(token) > 32 or not VERSION_RE.fullmatch(token):
+        raise refuse("refused: bad version")
+    return token
+
+
+def parse_sha(token: str) -> str:
+    if not SHA_RE.fullmatch(token):
+        raise refuse("refused: bad sha256")
+    return token
+
+
+def parse_port(token: str) -> int:
+    if not PORT_RE.fullmatch(token) or not 1 <= int(token) <= 65535:
+        raise refuse("refused: bad port")
+    return int(token)
+
+
+def parse_mirror_ip(token: str) -> str:
+    """A routable unicast IPv4/IPv6 address in canonical form (IPv4-mapped becomes IPv4)."""
+    if "%" in token or "/" in token:
+        raise refuse("refused: bad IP address")
+    try:
+        ip = ipaddress.ip_address(token)
+    except ValueError:
+        raise refuse("refused: bad IP address") from None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_unspecified or ip.is_loopback or ip.is_multicast:
+        raise refuse("refused: the mirror IP must be a routable unicast address")
+    return str(ip)
+
+
+def _no_args(args: Sequence[str]) -> dict[str, Any]:
+    if args:
+        raise refuse("refused: this verb takes no arguments")
+    return {}
+
+
+def _args_version_sha(args: Sequence[str]) -> dict[str, Any]:
+    if len(args) != 2:
+        raise refuse("refused: expected <version> <sha256>")
+    return {"version": parse_version(args[0]), "sha": parse_sha(args[1])}
+
+
+def _args_sha(args: Sequence[str]) -> dict[str, Any]:
+    if len(args) != 1:
+        raise refuse("refused: expected <sha256>")
+    return {"sha": parse_sha(args[0])}
+
+
+def _args_version(args: Sequence[str]) -> dict[str, Any]:
+    if len(args) != 1:
+        raise refuse("refused: expected <version>")
+    return {"version": parse_version(args[0])}
+
+
+def _args_journal(args: Sequence[str]) -> dict[str, Any]:
+    if len(args) != 1 or not JOURNAL_N_RE.fullmatch(args[0]):
+        raise refuse("refused: expected a line count from 1 to 500")
+    n = int(args[0])
+    if not 1 <= n <= MAX_JOURNAL_LINES:
+        raise refuse("refused: expected a line count from 1 to 500")
+    return {"lines": n}
+
+
+def _args_firewall(args: Sequence[str]) -> dict[str, Any]:
+    listen: int | None = None
+    mirror: int | None = None
+    ips: list[str] = []
+    i = 0
+    while i < len(args):
+        flag = args[i]
+        if flag not in ("--listen-port", "--mirror-port", "--mirror-ip") or i + 1 >= len(args):
+            raise refuse("refused: bad apply-firewall arguments")
+        value = args[i + 1]
+        i += 2
+        if flag == "--listen-port":
+            if listen is not None:
+                raise refuse("refused: bad apply-firewall arguments")
+            listen = parse_port(value)
+        elif flag == "--mirror-port":
+            if mirror is not None:
+                raise refuse("refused: bad apply-firewall arguments")
+            mirror = parse_port(value)
+        else:
+            if len(ips) >= MAX_MIRROR_IPS:
+                raise refuse("refused: too many mirror IPs")
+            ips.append(parse_mirror_ip(value))
+    if listen is None or mirror is None:
+        raise refuse("refused: --listen-port and --mirror-port are required")
+    return {"listen_port": listen, "mirror_port": mirror, "mirror_ips": list(dict.fromkeys(ips))}
+
+
+# ----------------------------------------------------------------------------------------
+# Secret masking
+# ----------------------------------------------------------------------------------------
+
+_MASK = "[masked]"
+_SECRET_ARG_RE = re.compile(r"secret=\S+", re.I)
+_HEX_SECRET_RE = re.compile(r"(?:ee|dd)?[0-9a-f]{32,}", re.I)
+_AUTH_RE = re.compile(r"(authorization|auth_header|api_auth)(\s*[:=]\s*)[^\r\n]*", re.I)
+
+
+def mask_secrets(text: str) -> str:
+    """Mask user secrets, ee/dd links and authorization values in text shown to the panel."""
+    text = _SECRET_ARG_RE.sub("secret=" + _MASK, text)
+    text = _HEX_SECRET_RE.sub(_MASK, text)
+    return _AUTH_RE.sub(lambda m: m.group(1) + m.group(2) + _MASK, text)
+
+
+# ----------------------------------------------------------------------------------------
+# Runtime context and the one place that starts processes
+# ----------------------------------------------------------------------------------------
+
+
+@dataclass
+class Ctx:
+    cfg: Settings
+    stdin: IO[bytes]
+    stdout: IO[str]
+    stderr: IO[str]
+
+    def say(self, text: str) -> None:
+        self.stdout.write(text + "\n")
+
+    def say_json(self, obj: Any) -> None:
+        self.stdout.write(json.dumps(obj, sort_keys=True, separators=(",", ":")) + "\n")
+
+
+@dataclass
+class CmdResult:
+    rc: int
+    out: str = ""
+    err: str = ""
+
+
+_OUTPUT_CAP = 2 * 1024 * 1024
+
+
+def run_cmd(
+    argv: Sequence[str],
+    *,
+    env: Mapping[str, str],
+    timeout: float = 30.0,
+    stdin_data: bytes | None = None,
+) -> CmdResult:
+    """Start ``argv`` WITHOUT a shell and collect (capped) output. The only place that spawns.
+
+    rc 124 means timeout (the process is killed), rc 127 means it could not be started.
+    """
+    stdin_file: IO[bytes] | None = None
+    try:
+        if stdin_data is not None:
+            fd = os.memfd_create("mtpanel-node-stdin", os.MFD_CLOEXEC)
+            stdin_file = os.fdopen(fd, "w+b")
+            stdin_file.write(stdin_data)
+            stdin_file.flush()
+            stdin_file.seek(0)
+        try:
+            proc = subprocess.Popen(  # noqa: S603 - argv is built from validated tokens
+                list(argv),
+                stdin=stdin_file if stdin_file is not None else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=dict(env),
+                shell=False,
+                close_fds=True,
+            )
+        except OSError:
+            return CmdResult(127)
+        return _collect(proc, timeout)
+    finally:
+        if stdin_file is not None:
+            stdin_file.close()
+
+
+def _collect(proc: subprocess.Popen[bytes], timeout: float) -> CmdResult:
+    deadline = time.monotonic() + timeout
+    bufs: dict[str, bytearray] = {"out": bytearray(), "err": bytearray()}
+    sel = selectors.DefaultSelector()
+    if proc.stdout is None or proc.stderr is None:
+        raise RuntimeError("pipes missing")
+    sel.register(proc.stdout, selectors.EVENT_READ, "out")
+    sel.register(proc.stderr, selectors.EVENT_READ, "err")
+    timed_out = False
+    try:
+        while sel.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            for key, _ in sel.select(min(remaining, 0.5)):
+                chunk = os.read(key.fileobj.fileno(), 65536)  # type: ignore[union-attr]
+                if not chunk:
+                    sel.unregister(key.fileobj)
+                    continue
+                buf = bufs[key.data]
+                if len(buf) < _OUTPUT_CAP:
+                    buf += chunk[: _OUTPUT_CAP - len(buf)]
+        if timed_out:
+            proc.kill()
+        else:
+            try:
+                proc.wait(timeout=max(0.1, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                proc.kill()
+    finally:
+        sel.close()
+        proc.stdout.close()
+        proc.stderr.close()
+        proc.wait()
+    rc = 124 if timed_out else proc.returncode
+    return CmdResult(
+        rc, bufs["out"].decode("utf-8", "replace"), bufs["err"].decode("utf-8", "replace")
+    )
+
+
+def first_line(text: str, limit: int = 200) -> str:
+    line = text.strip().splitlines()[0] if text.strip() else ""
+    return mask_secrets(line)[:limit]
+
+
+def sysctl(ctx: Ctx, *args: str, timeout: float = 60.0) -> CmdResult:
+    """``systemctl <args>`` (the arguments are fixed words and fixed unit names)."""
+    return run_cmd([ctx.cfg.tool("systemctl"), *args], env=ctx.cfg.child_env(), timeout=timeout)
+
+
+def run_as_telemt(
+    ctx: Ctx,
+    command: Sequence[str],
+    *,
+    timeout: float = 30.0,
+    stdin_data: bytes | None = None,
+    extra_env: Mapping[str, str] | None = None,
+) -> CmdResult:
+    """Run ``command`` as the unprivileged user telemt (the path rule of design 10.2)."""
+    argv = [
+        ctx.cfg.tool("setpriv"),
+        "--reuid=telemt",
+        "--regid=telemt",
+        "--clear-groups",
+        "--no-new-privs",
+        "--inh-caps=-all",
+        *command,
+    ]
+    env = {**ctx.cfg.child_env(), **(extra_env or {})}
+    return run_cmd(argv, env=env, timeout=timeout, stdin_data=stdin_data)
+
+
+# ----------------------------------------------------------------------------------------
+# Filesystem primitives: root only writes inside root-owned directories
+# ----------------------------------------------------------------------------------------
+
+
+def _fsync_dir(path: str) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def require_root_dir(cfg: Settings, path: str) -> None:
+    """The path rule: a real directory, owned by root, writable by nobody else."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        raise HelperError(EXIT_PRECONDITION, "a required directory is missing") from None
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != cfg.root_uid or st.st_mode & 0o022:
+        raise HelperError(EXIT_FAILED, "a required directory is not root-owned and private")
+
+
+def _chown_fd(cfg: Settings, fd: int, uid: int, gid: int) -> None:
+    try:
+        os.fchown(fd, uid, gid)
+    except PermissionError:
+        if not cfg.test_mode:
+            raise
+
+
+def _chown_path(cfg: Settings, path: str, uid: int, gid: int) -> None:
+    try:
+        os.chown(path, uid, gid, follow_symlinks=False)
+    except PermissionError:
+        if not cfg.test_mode:
+            raise
+
+
+def ensure_dir(
+    cfg: Settings, path: str, mode: int, uid: int, gid: int, *, fix: bool = False
+) -> None:
+    """Create ``path`` (parent root-owned) or, with ``fix``, repair its owner and mode."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        require_root_dir(cfg, os.path.dirname(path))
+        os.mkdir(path, 0o700)
+        _chown_path(cfg, path, uid, gid)
+        os.chmod(path, mode)
+        return
+    if not stat.S_ISDIR(st.st_mode):
+        raise HelperError(EXIT_FAILED, "a required directory path is not a directory")
+    if fix and (st.st_uid != uid or st.st_gid != gid or stat.S_IMODE(st.st_mode) != mode):
+        _chown_path(cfg, path, uid, gid)
+        os.chmod(path, mode)
+
+
+def write_atomic(
+    cfg: Settings, directory: str, name: str, data: bytes, *, mode: int, uid: int, gid: int
+) -> None:
+    """tmp file in the SAME directory (O_EXCL, no symlinks), fsync, rename, fsync the directory."""
+    tmp = os.path.join(directory, f".{name}.tmp.{os.getpid()}.{secrets.token_hex(4)}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fchmod(handle.fileno(), mode)
+            _chown_fd(cfg, handle.fileno(), uid, gid)
+            os.fsync(handle.fileno())
+        os.replace(tmp, os.path.join(directory, name))
+    except BaseException:
+        _unlink_quiet(tmp)
+        raise
+    _fsync_dir(directory)
+
+
+def _unlink_quiet(path: str) -> None:
+    with suppress(OSError):
+        os.unlink(path)
+
+
+def read_small(path: str, limit: int = SWEEP_MAX_CONFIG_BYTES) -> bytes | None:
+    """Read a regular file of at most ``limit`` bytes (no symlinks); None when unavailable."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            data = handle.read(limit + 1)
+        return data if len(data) <= limit else None
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def sha256_of(path: str) -> str | None:
+    data = read_small(path)
+    return hashlib.sha256(data).hexdigest() if data is not None else None
+
+
+@contextmanager
+def operation_lock(cfg: Settings) -> Iterator[None]:
+    """One mutating verb at a time (flock on /run/mtpanel-node.lock; waits, then refuses)."""
+    path = cfg.path("/run/mtpanel-node.lock")
+    if cfg.test_mode:
+        os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+    except OSError:
+        raise HelperError(EXIT_FAILED, "cannot open the operation lock") from None
+    wait = cfg.number("MTPANEL_NODE_LOCK_WAIT", 120.0)
+    deadline = time.monotonic() + wait
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise HelperError(
+                        EXIT_PRECONDITION, "another mtpanel-node operation is in progress"
+                    ) from None
+                time.sleep(0.1)
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def input_deadline(cfg: Settings) -> Iterator[None]:
+    """Bound the time spent reading stdin so a stalled client cannot hold the lock forever."""
+    seconds = cfg.number("MTPANEL_NODE_STDIN_TIMEOUT", 120.0)
+    if seconds <= 0 or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def _expired(signum: int, frame: object) -> None:
+        raise HelperError(EXIT_FAILED, "timed out reading stdin")
+
+    previous = signal.signal(signal.SIGALRM, _expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def stream_stdin(ctx: Ctx, limit: int, sink: Callable[[bytes], None]) -> int:
+    """Feed stdin to ``sink`` in chunks; reject (exit 4) as soon as more than ``limit`` arrive."""
+    isatty = getattr(ctx.stdin, "isatty", None)
+    if callable(isatty) and isatty():
+        raise refuse("refused: this verb reads its data from stdin, not from a terminal")
+    total = 0
+    with input_deadline(ctx.cfg):
+        while True:
+            chunk = ctx.stdin.read(min(CHUNK, limit + 1 - total))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise HelperError(EXIT_REJECTED, "input exceeds the size limit")
+            sink(chunk)
+    return total
+
+
+def read_verified(ctx: Ctx, limit: int, sha: str, *, toml_check: bool) -> bytes:
+    """Read stdin (<= limit), verify sha256 and (for configs) that it is valid UTF-8 TOML."""
+    parts: list[bytes] = []
+    digest = hashlib.sha256()
+
+    def _sink(chunk: bytes) -> None:
+        parts.append(chunk)
+        digest.update(chunk)
+
+    total = stream_stdin(ctx, limit, _sink)
+    if total == 0:
+        raise HelperError(EXIT_REJECTED, "empty input")
+    if digest.hexdigest() != sha:
+        raise HelperError(EXIT_REJECTED, "sha256 mismatch: nothing was written")
+    data = b"".join(parts)
+    if toml_check:
+        check_toml(data)
+    return data
+
+
+def check_toml(data: bytes) -> None:
+    try:
+        tomllib.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):  # UnicodeDecodeError and TOMLDecodeError are ValueErrors
+        raise HelperError(
+            EXIT_REJECTED, "input is not valid UTF-8 TOML: nothing was written"
+        ) from None
+
+
+# ----------------------------------------------------------------------------------------
+# Built-in unit templates (byte-identical to deploy/node/units/*, a test compares them)
+# ----------------------------------------------------------------------------------------
+
+UNIT_TEMPLATES: dict[str, str] = {
+    "telemt.service": """\
+# Managed by mtpanel-node install-unit; local edits are overwritten.
+[Unit]
+Description=telemt MTProto proxy
+Documentation=https://github.com/telemt/telemt
+After=network.target
+
+[Service]
+Type=simple
+User=telemt
+Group=telemt
+WorkingDirectory=/var/lib/telemt
+ExecStart=/opt/telemt/current/telemt /etc/telemt/telemt.toml
+Environment=RUST_LOG=info,telemt::links=off
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+LimitNOFILE=1048576
+Restart=always
+RestartSec=3
+ProtectSystem=strict
+ReadWritePaths=/etc/telemt/access /etc/telemt/telemt.toml.lock /var/lib/telemt
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+""",
+    "mtpanel-nft.service": """\
+# Managed by mtpanel-node install-unit; local edits are overwritten.
+[Unit]
+Description=mtpanel node firewall table (inet mtpanel)
+Before=telemt.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/mtpanel-node/nft.conf
+
+[Install]
+WantedBy=multi-user.target
+""",
+    "mtpanel-expire.service": """\
+# Managed by mtpanel-node install-unit; local edits are overwritten.
+[Unit]
+Description=mtpanel expiry safety net (disable expired telemt users)
+Documentation=https://github.com/levtmn/telemt-panel
+After=telemt.service
+
+[Service]
+Type=oneshot
+User=telemt
+Group=telemt
+ExecStart=/usr/local/sbin/mtpanel-node expire-sweep
+TimeoutStartSec=55
+ProtectSystem=strict
+ReadWritePaths=/var/lib/telemt
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+""",
+    "mtpanel-expire.timer": """\
+# Managed by mtpanel-node install-unit; local edits are overwritten.
+[Unit]
+Description=mtpanel expiry safety net, every minute at second 05
+
+[Timer]
+OnCalendar=*:*:05
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+""",
+}
+
+# ----------------------------------------------------------------------------------------
+# Node firewall (design 1.4): a copy of mtpanel.shadow.script.render_nft_conf, kept in step by
+# a test that compares the two renderers on the same inputs.
+# ----------------------------------------------------------------------------------------
+
+_IFACE_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}")
+
+
+def render_nft_conf(
+    *,
+    hub_awg_ip: str,
+    api_port: int,
+    mirror_ips: Sequence[str],
+    mirror_port: int,
+    awg_iface: str = AWG_IFACE,
+) -> str:
+    """The node's ``inet mtpanel`` table. Never filters SSH or the AWG port.
+
+    ``table inet mtpanel {}`` plus ``flush table inet mtpanel`` come first, so loading the file
+    again replaces the table instead of stacking rules. The mirror rules exist only when
+    ``mirror_ips`` is not empty. ``ip saddr`` matches IPv4 packets only, so each address family
+    gets its own rule (and an empty family drops everything of that family on the mirror port).
+    """
+    try:
+        hub = ipaddress.IPv4Address(hub_awg_ip)
+    except ValueError:
+        raise ValueError("hub_awg_ip is not an IPv4 address") from None
+    _check_port(api_port)
+    if not _IFACE_RE.fullmatch(awg_iface):
+        raise ValueError("awg_iface is not a Linux interface name")
+    lines = [
+        "# mtpanel node firewall for shadow mode (generated; design 1.4).",
+        "# Filters ONLY the API port and the mirror port; SSH, the AWG port and the rest are",
+        "# never touched. Declaring, flushing and redefining the table makes a reload idempotent.",
+        "table inet mtpanel {}",
+        "flush table inet mtpanel",
+        "table inet mtpanel {",
+        "\tchain input {",
+        "\t\ttype filter hook input priority 0; policy accept;",
+        f'\t\ttcp dport {api_port} iifname != {{ "lo", "{awg_iface}" }} drop',
+        f'\t\ttcp dport {api_port} iifname "{awg_iface}" ip saddr != {hub} drop',
+    ]
+    if mirror_ips:
+        port = _check_port(mirror_port)
+        v4 = [str(ip) for c in mirror_ips if (ip := ipaddress.ip_address(c)).version == 4]
+        v6 = [str(ip) for c in mirror_ips if (ip := ipaddress.ip_address(c)).version == 6]
+        if v4:
+            lines.append(f"\t\ttcp dport {port} ip saddr != {{ {', '.join(v4)} }} drop")
+        else:
+            lines.append(f"\t\tmeta nfproto ipv4 tcp dport {port} drop")
+        if v6:
+            lines.append(f"\t\ttcp dport {port} ip6 saddr != {{ {', '.join(v6)} }} drop")
+        else:
+            lines.append(f"\t\tmeta nfproto ipv6 tcp dport {port} drop")
+    lines += ["\t}", "}"]
+    return "\n".join(lines)
+
+
+def _check_port(value: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+        raise ValueError("a port must be 1..65535")
+    return value
+
+
+# ----------------------------------------------------------------------------------------
+# Read-only verbs: facts, status, read-config, journal
+# ----------------------------------------------------------------------------------------
+
+
+def _parse_kv_lines(text: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key:
+            out[key] = value
+    return out
+
+
+def _os_release(cfg: Settings) -> dict[str, str]:
+    data = read_small(cfg.path("/etc/os-release"), 65536)
+    if data is None:
+        return {}
+    wanted = {"ID", "ID_LIKE", "VERSION_ID", "VERSION_CODENAME", "PRETTY_NAME", "NAME"}
+    result: dict[str, str] = {}
+    for key, value in _parse_kv_lines(data.decode("utf-8", "replace")).items():
+        if key in wanted:
+            result[key] = value.strip().strip("\"'")[:200]
+    return result
+
+
+def _libc(cfg: Settings) -> dict[str, str]:
+    if glob.glob(cfg.path("/lib/ld-musl-*")) or glob.glob(cfg.path("/usr/lib/ld-musl-*")):
+        return {"name": "musl", "version": ""}
+    name, version = platform.libc_ver()
+    return {"name": name or "unknown", "version": version}
+
+
+def _listening_ports(cfg: Settings) -> list[int]:
+    ports: set[int] = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        data = read_small(cfg.path(table), 16 * 1024 * 1024)
+        if data is None:
+            continue
+        for line in data.decode("ascii", "replace").splitlines()[1:]:
+            fields = line.split()
+            if len(fields) > 3 and fields[3] == "0A" and ":" in fields[1]:
+                try:
+                    ports.add(int(fields[1].rsplit(":", 1)[1], 16))
+                except ValueError:
+                    continue
+    return sorted(ports)[:2048]
+
+
+def _free_bytes(path: str) -> int | None:
+    while not os.path.exists(path) and path not in ("", "/"):
+        path = os.path.dirname(path)
+    try:
+        st = os.statvfs(path or "/")
+    except OSError:
+        return None
+    return st.f_bavail * st.f_frsize
+
+
+_PORT_LINE_RE = re.compile(r"(?<![0-9])(443|8443)(?![0-9])")
+
+
+def _firewall_facts(ctx: Ctx) -> dict[str, Any]:
+    cfg = ctx.cfg
+    result: dict[str, Any] = {
+        "ufw": {"installed": False, "active": False, "rules": []},
+        "firewalld": {"installed": False, "active": False, "rules": []},
+    }
+    ufw = cfg.tool("ufw")
+    if os.path.exists(ufw):
+        res = run_cmd([ufw, "status"], env=cfg.child_env(), timeout=15)
+        rules = [ln.strip()[:200] for ln in res.out.splitlines() if _PORT_LINE_RE.search(ln)]
+        result["ufw"] = {
+            "installed": True,
+            "active": res.rc == 0 and bool(re.search(r"^Status:\s*active", res.out, re.M)),
+            "rules": rules[:20],
+        }
+    fwd = cfg.tool("firewall-cmd")
+    if os.path.exists(fwd):
+        state = run_cmd([fwd, "--state"], env=cfg.child_env(), timeout=15)
+        rules = []
+        if state.rc == 0:
+            listing = run_cmd([fwd, "--list-all"], env=cfg.child_env(), timeout=15)
+            rules = [
+                ln.strip()[:200]
+                for ln in listing.out.splitlines()
+                if _PORT_LINE_RE.search(ln) or ln.strip().startswith(("ports:", "services:"))
+            ]
+        result["firewalld"] = {
+            "installed": True,
+            "active": state.rc == 0 and state.out.strip() == "running",
+            "rules": rules[:20],
+        }
+    return result
+
+
+def _unit_exec_start(raw: str) -> str:
+    match = re.search(r"argv\[\]=(.*?)(?: ;|\s*}|$)", raw)
+    return mask_secrets(match.group(1).strip() if match else raw.strip())[:500]
+
+
+_SHOW_PROPS = (
+    "LoadState",
+    "ActiveState",
+    "SubState",
+    "UnitFileState",
+    "FragmentPath",
+    "User",
+    "ExecStart",
+)
+
+
+def _show_unit(ctx: Ctx, props: Sequence[str]) -> dict[str, str] | None:
+    args: list[str] = ["show", TELEMT_UNIT, "--no-pager"]
+    for prop in props:
+        args += ["-p", prop]
+    res = sysctl(ctx, *args, timeout=20)
+    if res.rc != 0:
+        return None
+    return _parse_kv_lines(res.out)
+
+
+def _telemt_unit_facts(ctx: Ctx) -> dict[str, Any]:
+    shown = _show_unit(ctx, _SHOW_PROPS)
+    unit_file = read_small(ctx.cfg.path("/etc/systemd/system/" + TELEMT_UNIT), 65536)
+    managed = unit_file is not None and MANAGED_MARKER in unit_file.decode("utf-8", "replace")
+    if shown is None:
+        return {"known": False, "managed": managed}
+    return {
+        "known": True,
+        "load_state": shown.get("LoadState", ""),
+        "active_state": shown.get("ActiveState", ""),
+        "sub_state": shown.get("SubState", ""),
+        "unit_file_state": shown.get("UnitFileState", ""),
+        "fragment_path": shown.get("FragmentPath", "")[:300],
+        "user": shown.get("User", "")[:64],
+        "exec_start": _unit_exec_start(shown.get("ExecStart", "")),
+        "managed": managed,
+    }
+
+
+def _installed_versions(cfg: Settings) -> list[str]:
+    root = cfg.path("/opt/telemt/versions")
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return []
+    found = [
+        n
+        for n in names
+        if VERSION_RE.fullmatch(n) and os.path.isfile(os.path.join(root, n, "telemt"))
+    ]
+    return sorted(found, key=_version_key)
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _current_version(cfg: Settings) -> str | None:
+    try:
+        target = os.readlink(cfg.path("/opt/telemt/current"))
+    except OSError:
+        return None
+    name = os.path.basename(target.rstrip("/"))
+    return name if VERSION_RE.fullmatch(name) else None
+
+
+def verb_facts(ctx: Ctx) -> int:
+    cfg = ctx.cfg
+    managed_cfg = cfg.path("/etc/telemt/telemt.toml")
+    legacy_cfg = cfg.path("/etc/telemt.toml")
+    if os.path.exists(managed_cfg):
+        layout = "managed"
+    elif os.path.exists(legacy_cfg):
+        layout = "legacy"
+    else:
+        layout = "none"
+    systemd_version: int | None = None
+    res = sysctl(ctx, "--version", timeout=15)
+    match = re.match(r"systemd (\d+)", res.out) if res.rc == 0 else None
+    if match:
+        systemd_version = int(match.group(1))
+    sudo_path = shutil.which("sudo", path=_CHILD_PATH)
+    facts: dict[str, Any] = {
+        "helper_version": HELPER_VERSION,
+        "helper_sha256": sha256_of(os.path.realpath(__file__)),
+        "arch": platform.machine(),
+        "libc": _libc(cfg),
+        "os_release": _os_release(cfg),
+        "kernel": os.uname().release,
+        "systemd_version": systemd_version,
+        "disk_free_bytes": {
+            "opt": _free_bytes(cfg.path("/opt/telemt")),
+            "etc": _free_bytes(cfg.path("/etc/telemt")),
+            "var_lib": _free_bytes(cfg.path("/var/lib/telemt")),
+        },
+        "listening_ports": _listening_ports(cfg),
+        "firewall": _firewall_facts(ctx),
+        "telemt_unit": _telemt_unit_facts(ctx),
+        "telemt": {
+            "layout": layout,
+            "current_version": _current_version(cfg),
+            "versions": _installed_versions(cfg),
+            "config_sha256": sha256_of(managed_cfg),
+            "config_prev_sha256": sha256_of(managed_cfg + ".prev"),
+            "access_sha256": sha256_of(cfg.path("/etc/telemt/access/access.toml")),
+            "legacy_config_sha256": sha256_of(legacy_cfg),
+        },
+        "python": {"version": platform.python_version(), "executable": sys.executable},
+        "sudo": {"present": sudo_path is not None},
+        "euid": os.geteuid(),
+        "now_epoch": cfg.now(),
+    }
+    ctx.say_json(facts)
+    return EXIT_OK
+
+
+def verb_status(ctx: Ctx) -> int:
+    props = (
+        "LoadState",
+        "ActiveState",
+        "SubState",
+        "UnitFileState",
+        "MainPID",
+        "NRestarts",
+        "ExecMainStatus",
+        "ActiveEnterTimestamp",
+    )
+    shown = _show_unit(ctx, props)
+    if shown is None:
+        raise HelperError(EXIT_FAILED, "systemctl show failed")
+    result: dict[str, Any] = {"unit": TELEMT_UNIT}
+    for prop in props:
+        value = shown.get(prop, "")
+        result[prop] = (
+            int(value)
+            if prop in ("MainPID", "NRestarts", "ExecMainStatus") and value.isdigit()
+            else value[:100]
+        )
+    ctx.say_json(result)
+    return EXIT_OK
+
+
+_ACCESS_HEADER_RE = re.compile(r"^\s*\[\[?\s*access\s*(?:\.|\]|$)")
+_ANY_HEADER_RE = re.compile(r"^\s*\[")
+
+
+def redact_config(text: str) -> str:
+    """Drop ``[access*]`` tables and mask every secret-looking value (auth_header, 32+ hex)."""
+    kept: list[str] = []
+    skipping = False
+    for line in text.splitlines():
+        if _ANY_HEADER_RE.match(line):
+            skipping = bool(_ACCESS_HEADER_RE.match(line))
+        if not skipping:
+            kept.append(line)
+    return mask_secrets("\n".join(kept)) + "\n"
+
+
+def verb_read_config(ctx: Ctx) -> int:
+    cfg = ctx.cfg
+    data = read_small(cfg.path("/etc/telemt/telemt.toml"))
+    if data is None:
+        data = read_small(cfg.path("/etc/telemt.toml"))
+    if data is None:
+        raise HelperError(EXIT_PRECONDITION, "no telemt config found")
+    ctx.stdout.write(redact_config(data.decode("utf-8", "replace")))
+    return EXIT_OK
+
+
+def verb_journal(ctx: Ctx, lines: int) -> int:
+    cfg = ctx.cfg
+    argv = [
+        cfg.tool("journalctl"),
+        "-u",
+        TELEMT_UNIT,
+        "-n",
+        str(lines),
+        "--no-pager",
+        "--no-hostname",
+        "-o",
+        "short-iso",
+    ]
+    res = run_cmd(argv, env=cfg.child_env(), timeout=30)
+    if res.rc != 0:
+        raise HelperError(EXIT_FAILED, "journalctl failed")
+    for line in res.out.splitlines()[-lines:]:
+        ctx.say(mask_secrets(line)[:1000])
+    return EXIT_OK
+
+
+# ----------------------------------------------------------------------------------------
+# systemctl verbs
+# ----------------------------------------------------------------------------------------
+
+
+def verb_systemctl(ctx: Ctx, action: str) -> int:
+    res = sysctl(ctx, action, TELEMT_UNIT, timeout=90)
+    if res.rc != 0:
+        detail = first_line(res.err or res.out)
+        raise HelperError(
+            EXIT_FAILED,
+            f"systemctl {action} failed (rc={res.rc})" + (f": {detail}" if detail else ""),
+        )
+    ctx.say(f"ok {action}")
+    return EXIT_OK
+
+
+# ----------------------------------------------------------------------------------------
+# File verbs: put-binary, put-config, put-access
+# ----------------------------------------------------------------------------------------
+
+
+def verb_put_binary(ctx: Ctx, version: str, sha: str) -> int:
+    cfg = ctx.cfg
+    opt = cfg.path("/opt/telemt")
+    versions = opt + "/versions"
+    vdir = f"{versions}/{version}"
+    for directory in (opt, versions):
+        ensure_dir(cfg, directory, 0o755, cfg.root_uid, cfg.root_gid)
+    created = not os.path.lexists(vdir)
+    ensure_dir(cfg, vdir, 0o755, cfg.root_uid, cfg.root_gid)
+    require_root_dir(cfg, vdir)
+    tmp = os.path.join(vdir, f".telemt.tmp.{os.getpid()}.{secrets.token_hex(4)}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    digest = hashlib.sha256()
+    try:
+        with os.fdopen(fd, "wb") as handle:
+
+            def _sink(chunk: bytes) -> None:
+                handle.write(chunk)
+                digest.update(chunk)
+
+            total = stream_stdin(ctx, MAX_BINARY, _sink)
+            if total == 0:
+                raise HelperError(EXIT_REJECTED, "empty input")
+            if digest.hexdigest() != sha:
+                raise HelperError(EXIT_REJECTED, "sha256 mismatch: nothing was written")
+            handle.flush()
+            os.fchmod(handle.fileno(), 0o755)
+            _chown_fd(cfg, handle.fileno(), cfg.root_uid, cfg.root_gid)
+            os.fsync(handle.fileno())
+        # The file is complete and verified but not yet in place: it must also run.
+        check = run_as_telemt(ctx, [cfg.tool("timeout"), "10", tmp, "--version"], timeout=20)
+        if check.rc != 0:
+            raise HelperError(EXIT_FAILED, "the uploaded binary does not run (--version failed)")
+        os.replace(tmp, os.path.join(vdir, "telemt"))
+    except BaseException:
+        _unlink_quiet(tmp)
+        if created:
+            with suppress(OSError):
+                os.rmdir(vdir)
+        raise
+    _fsync_dir(vdir)
+    ctx.say(f"ok put-binary {version} {sha}")
+    ctx.say("version: " + first_line(check.out or check.err, 100))
+    return EXIT_OK
+
+
+def verb_put_config(ctx: Ctx, sha: str) -> int:
+    cfg = ctx.cfg
+    data = read_verified(ctx, MAX_TEXT, sha, toml_check=True)
+    _, telemt_gid = cfg.telemt_ids()
+    directory = cfg.path("/etc/telemt")
+    ensure_dir(cfg, directory, 0o750, cfg.root_uid, telemt_gid)
+    require_root_dir(cfg, directory)
+    dest = directory + "/telemt.toml"
+    old = read_small(dest, MAX_TEXT * 8)
+    if old is None and os.path.lexists(dest):
+        raise HelperError(EXIT_FAILED, "the current config cannot be read for the .prev backup")
+    if old is not None and hashlib.sha256(old).hexdigest() == sha:
+        ctx.say(f"ok put-config {sha} unchanged")
+        return EXIT_OK
+    if old is not None:
+        write_atomic(
+            cfg, directory, "telemt.toml.prev", old, mode=0o640, uid=cfg.root_uid, gid=telemt_gid
+        )
+    write_atomic(cfg, directory, "telemt.toml", data, mode=0o640, uid=cfg.root_uid, gid=telemt_gid)
+    ctx.say(f"ok put-config {sha}")
+    return EXIT_OK
+
+
+def require_telemt_stopped(ctx: Ctx) -> None:
+    res = sysctl(ctx, "is-active", TELEMT_UNIT, timeout=20)
+    state = res.out.strip()
+    if state not in ("inactive", "failed"):
+        known = {"active", "activating", "reloading", "deactivating"}
+        raise HelperError(
+            EXIT_PRECONDITION,
+            "telemt is not stopped (state: %s): refusing to write access.toml"
+            % (state if state in known else "unknown"),
+        )
+
+
+def verb_put_access(ctx: Ctx, sha: str) -> int:
+    cfg = ctx.cfg
+    require_telemt_stopped(ctx)
+    data = read_verified(ctx, MAX_TEXT, sha, toml_check=True)
+    require_root_dir(cfg, cfg.path("/etc/telemt"))
+    access_dir = cfg.path("/etc/telemt/access")
+    if not os.path.isdir(access_dir) or os.path.islink(access_dir):
+        raise HelperError(EXIT_PRECONDITION, "/etc/telemt/access is missing (run install-unit)")
+    require_telemt_stopped(ctx)
+    script = os.path.realpath(__file__)
+    res = run_as_telemt(
+        ctx,
+        [sys.executable, "-I", script, "__install-access", sha],
+        timeout=60,
+        stdin_data=data,
+        extra_env={"MTPANEL_NODE_INTERNAL": "1"},
+    )
+    if res.rc != 0:
+        detail = first_line(res.err)
+        raise HelperError(
+            EXIT_FAILED, "writing access.toml as telemt failed" + (f": {detail}" if detail else "")
+        )
+    ctx.say(f"ok put-access {sha}")
+    return EXIT_OK
+
+
+def verb_install_access_child(ctx: Ctx, sha: str) -> int:
+    """Internal: runs as telemt (via setpriv). Writes access/access.toml in telemt's directory."""
+    cfg = ctx.cfg
+    if os.geteuid() == 0 and cfg.uid_check:
+        raise HelperError(EXIT_PRECONDITION, "internal verb refuses to run as root")
+    if ctx.cfg.env.get("MTPANEL_NODE_INTERNAL") != "1":
+        raise refuse("refused: internal verb")
+    data = read_verified(ctx, MAX_TEXT, sha, toml_check=True)
+    directory = cfg.path("/etc/telemt/access")
+    try:
+        st = os.lstat(directory)
+    except FileNotFoundError:
+        raise HelperError(EXIT_PRECONDITION, "/etc/telemt/access is missing") from None
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+        raise HelperError(EXIT_FAILED, "/etc/telemt/access is not a directory owned by telemt")
+    write_atomic(
+        cfg, directory, "access.toml", data, mode=0o600, uid=os.geteuid(), gid=os.getegid()
+    )
+    ctx.say("ok")
+    return EXIT_OK
+
+
+def verb_rollback_config(ctx: Ctx) -> int:
+    cfg = ctx.cfg
+    _, telemt_gid = cfg.telemt_ids()
+    directory = cfg.path("/etc/telemt")
+    require_root_dir(cfg, directory)
+    prev = read_small(directory + "/telemt.toml.prev", MAX_TEXT * 8)
+    if prev is None:
+        raise HelperError(EXIT_PRECONDITION, "there is no previous config to roll back to")
+    check_toml(prev)
+    write_atomic(cfg, directory, "telemt.toml", prev, mode=0o640, uid=cfg.root_uid, gid=telemt_gid)
+    res = sysctl(ctx, "restart", TELEMT_UNIT, timeout=90)
+    if res.rc != 0:
+        raise HelperError(
+            EXIT_FAILED, f"config rolled back, but systemctl restart failed (rc={res.rc})"
+        )
+    ctx.say("ok rollback-config")
+    return EXIT_OK
+
+
+# ----------------------------------------------------------------------------------------
+# install-unit, activate, apply-firewall
+# ----------------------------------------------------------------------------------------
+
+
+def _nft_path_for_unit(cfg: Settings) -> str:
+    default = "/usr/sbin/nft"
+    if cfg.test_mode or os.path.exists(default):
+        return default
+    for candidate in _TOOLS["nft"]:
+        if os.path.exists(candidate):
+            return candidate
+    return default
+
+
+def render_unit(cfg: Settings, name: str) -> str:
+    text = UNIT_TEMPLATES[name]
+    if name == NFT_UNIT:
+        text = text.replace("/usr/sbin/nft", _nft_path_for_unit(cfg))
+    return text
+
+
+def _legacy_target(path: str) -> str:
+    for suffix in ("", ".1", ".2", ".3", ".4", ".5", ".6", ".7", ".8", ".9"):
+        candidate = path + ".legacy" + suffix
+        if not os.path.lexists(candidate):
+            return candidate
+    raise HelperError(EXIT_FAILED, "too many *.legacy copies of the old unit already exist")
+
+
+def _ensure_lock_file(cfg: Settings, path: str, uid: int, gid: int) -> None:
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise HelperError(EXIT_FAILED, "the telemt lock path is not a regular file")
+        _chown_fd(cfg, fd, uid, gid)
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
+
+
+def verb_install_unit(ctx: Ctx) -> int:
+    cfg = ctx.cfg
+    t_uid, t_gid = cfg.telemt_ids()
+    r_uid, r_gid = cfg.root_uid, cfg.root_gid
+    ensure_dir(cfg, cfg.path("/etc/telemt"), 0o750, r_uid, t_gid, fix=True)
+    ensure_dir(cfg, cfg.path("/etc/telemt/access"), 0o700, t_uid, t_gid, fix=True)
+    ensure_dir(cfg, cfg.path("/var/lib/telemt"), 0o700, t_uid, t_gid, fix=True)
+    ensure_dir(cfg, cfg.path("/etc/mtpanel-node"), 0o700, r_uid, r_gid, fix=True)
+    ensure_dir(cfg, cfg.path("/opt/telemt"), 0o755, r_uid, r_gid)
+    ensure_dir(cfg, cfg.path("/opt/telemt/versions"), 0o755, r_uid, r_gid)
+    _ensure_lock_file(cfg, cfg.path("/etc/telemt/telemt.toml.lock"), t_uid, t_gid)
+
+    unit_dir = cfg.path("/etc/systemd/system")
+    require_root_dir(cfg, unit_dir)
+    written: list[str] = []
+    legacy: str | None = None
+    for name in UNIT_TEMPLATES:
+        path = f"{unit_dir}/{name}"
+        desired = render_unit(cfg, name).encode()
+        existing = read_small(path, 262144)
+        foreign = existing is None or MANAGED_MARKER.encode() not in existing
+        if name == TELEMT_UNIT and os.path.lexists(path) and foreign:
+            target = _legacy_target(path)
+            os.rename(path, target)
+            legacy = os.path.basename(target)
+            existing = None
+        if existing == desired:
+            continue
+        write_atomic(cfg, unit_dir, name, desired, mode=0o644, uid=r_uid, gid=r_gid)
+        written.append(name)
+    for args in (
+        ("daemon-reload",),
+        ("enable", NFT_UNIT),
+        ("enable", "--now", EXPIRE_TIMER),
+    ):
+        res = sysctl(ctx, *args, timeout=60)
+        if res.rc != 0:
+            raise HelperError(EXIT_FAILED, f"systemctl {args[0]} failed (rc={res.rc})")
+    ctx.say("ok install-unit")
+    ctx.say("written: " + (",".join(written) if written else "none"))
+    if legacy is not None:
+        ctx.say("legacy: the old " + TELEMT_UNIT + " was renamed to " + legacy)
+    return EXIT_OK
+
+
+def _prune_versions(cfg: Settings, keep: set[str]) -> list[str]:
+    """Keep the new current, the previous one and the newest others, 3 in total."""
+    root = cfg.path("/opt/telemt/versions")
+    candidates: list[tuple[float, tuple[int, ...], str]] = []
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        if VERSION_RE.fullmatch(name) and not os.path.islink(path) and os.path.isdir(path):
+            candidates.append((os.lstat(path).st_mtime, _version_key(name), name))
+    candidates.sort(reverse=True)
+    kept = set(keep)
+    for _, _, name in candidates:
+        if len(kept) >= KEEP_VERSIONS:
+            break
+        kept.add(name)
+    removed: list[str] = []
+    for _, _, name in candidates:
+        if name in kept:
+            continue
+        path = os.path.join(root, name)
+        try:
+            entries = os.listdir(path)
+            for entry in entries:
+                full = os.path.join(path, entry)
+                st = os.lstat(full)
+                if stat.S_ISDIR(st.st_mode):
+                    raise OSError  # unexpected content: leave the whole version alone
+                os.unlink(full)
+            os.rmdir(path)
+            removed.append(name)
+        except OSError:
+            continue
+    return removed
+
+
+def verb_activate(ctx: Ctx, version: str) -> int:
+    cfg = ctx.cfg
+    opt = cfg.path("/opt/telemt")
+    versions = opt + "/versions"
+    require_root_dir(cfg, opt)
+    require_root_dir(cfg, versions)
+    vdir = f"{versions}/{version}"
+    binary = vdir + "/telemt"
+    try:
+        st = os.lstat(binary)
+    except FileNotFoundError:
+        raise HelperError(EXIT_PRECONDITION, "that version is not installed") from None
+    if (
+        not stat.S_ISREG(st.st_mode)
+        or st.st_uid != cfg.root_uid
+        or st.st_mode & 0o022
+        or not st.st_mode & 0o111
+    ):
+        raise HelperError(EXIT_FAILED, "the installed binary is not a root-owned executable")
+    require_root_dir(cfg, vdir)
+    current = opt + "/current"
+    previous: str | None = None
+    if os.path.islink(current):
+        previous = _current_version(cfg)
+    elif os.path.lexists(current):
+        raise HelperError(EXIT_FAILED, "/opt/telemt/current exists and is not a symlink")
+    tmp = f"{opt}/.current.tmp.{os.getpid()}.{secrets.token_hex(4)}"
+    os.symlink(f"versions/{version}", tmp)
+    try:
+        os.replace(tmp, current)
+    except BaseException:
+        _unlink_quiet(tmp)
+        raise
+    _fsync_dir(opt)
+    keep = {version} | ({previous} if previous else set())
+    removed = _prune_versions(cfg, keep)
+    res = sysctl(ctx, "restart", TELEMT_UNIT, timeout=90)
+    if res.rc != 0:
+        raise HelperError(
+            EXIT_FAILED, f"activated {version}, but systemctl restart failed (rc={res.rc})"
+        )
+    ctx.say(
+        f"ok activate {version} previous={previous or 'none'} pruned={','.join(removed) or 'none'}"
+    )
+    return EXIT_OK
+
+
+def verb_apply_firewall(
+    ctx: Ctx, listen_port: int, mirror_port: int, mirror_ips: Sequence[str]
+) -> int:
+    cfg = ctx.cfg
+    hub = HUB_AWG_IP
+    iface = AWG_IFACE
+    if cfg.test_mode:
+        hub = cfg.env.get("MTPANEL_NODE_HUB_IP", hub)
+        iface = cfg.env.get("MTPANEL_NODE_AWG_IFACE", iface)
+    try:
+        text = render_nft_conf(
+            hub_awg_ip=hub,
+            api_port=listen_port,
+            mirror_ips=mirror_ips,
+            mirror_port=mirror_port,
+            awg_iface=iface,
+        )
+    except ValueError:
+        raise HelperError(EXIT_REFUSED, "refused: the firewall settings are invalid") from None
+    data = (text + "\n").encode()
+    directory = cfg.path("/etc/mtpanel-node")
+    ensure_dir(cfg, directory, 0o700, cfg.root_uid, cfg.root_gid)
+    require_root_dir(cfg, directory)
+    staged = f"{directory}/nft.conf.new"
+    write_atomic(
+        cfg, directory, "nft.conf.new", data, mode=0o600, uid=cfg.root_uid, gid=cfg.root_gid
+    )
+    try:
+        check = run_cmd([cfg.tool("nft"), "-c", "-f", staged], env=cfg.child_env(), timeout=30)
+        if check.rc != 0:
+            raise HelperError(
+                EXIT_FAILED, "nft rejected the rules: " + (first_line(check.err) or "no detail")
+            )
+        os.replace(staged, f"{directory}/nft.conf")
+    except BaseException:
+        _unlink_quiet(staged)
+        raise
+    _fsync_dir(directory)
+    res = sysctl(ctx, "restart", NFT_UNIT, timeout=60)
+    if res.rc != 0:
+        raise HelperError(
+            EXIT_FAILED, f"nft.conf written, but restarting {NFT_UNIT} failed (rc={res.rc})"
+        )
+    ctx.say(f"ok apply-firewall listen={listen_port} mirror={mirror_port} ips={len(mirror_ips)}")
+    return EXIT_OK
+
+
+# ----------------------------------------------------------------------------------------
+# expire-sweep (design 7.4): the node-side safety net, run every minute as uid telemt
+# ----------------------------------------------------------------------------------------
+
+_RFC3339_RE = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt ]([0-9]{2}):([0-9]{2}):([0-9]{2})"
+    r"(\.[0-9]{1,9})?(?:[Zz]|([+-])([0-9]{2}):([0-9]{2}))",
+    re.ASCII,
+)
+_DAYS_IN_MONTH = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+_FAR_FUTURE = 1 << 62
+
+
+def _days_from_civil(year: int, month: int, day: int) -> int:
+    """Days since 1970-01-01 of a proleptic Gregorian date (any year, no datetime limits)."""
+    year -= month <= 2
+    era = year // 400
+    yoe = year - era * 400
+    doy = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def parse_expiry(value: object) -> int | None:
+    """Epoch seconds of an RFC3339 expiry (a fraction rounds UP, so the cut is never early).
+
+    Accepts ``Z`` and numeric offsets, years 0000..9999 and the leap second ``:60``. Returns
+    None for anything else (garbage, naive TOML datetimes, wrong types).
+    """
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return None
+        seconds = (value - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds()
+        whole = int(seconds // 1)
+        return whole + (1 if seconds > whole else 0)
+    if not isinstance(value, str) or len(value) > 40:
+        return None
+    match = _RFC3339_RE.fullmatch(value)
+    if match is None:
+        return None
+    year, month, day, hour, minute, second = (int(match.group(i)) for i in range(1, 7))
+    if not 1 <= month <= 12 or hour > 23 or minute > 59 or second > 60:
+        return None
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    if not 1 <= day <= _DAYS_IN_MONTH[month - 1] + (1 if month == 2 and leap else 0):
+        return None
+    offset = 0
+    if match.group(8) is not None:
+        off_h, off_m = int(match.group(9)), int(match.group(10))
+        if off_h > 23 or off_m > 59:
+            return None
+        offset = (off_h * 3600 + off_m * 60) * (1 if match.group(8) == "+" else -1)
+    epoch = _days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second
+    epoch -= offset
+    fraction = match.group(7)
+    if fraction is not None and int(fraction[1:]) > 0:
+        epoch += 1
+    return epoch
+
+
+def valid_user_name(name: object) -> bool:
+    return (
+        isinstance(name, str)
+        and USER_NAME_RE.fullmatch(name) is not None
+        and name not in (".", "..")
+    )
+
+
+@dataclass
+class SweepPlan:
+    checked: int = 0
+    due: list[str] = field(default_factory=list)
+    invalid: int = 0
+    over_limit: int = 0
+
+
+def plan_sweep(
+    access: Mapping[str, Any], now: int, *, max_users: int = SWEEP_MAX_USERS
+) -> SweepPlan:
+    """Which users must be disabled now. Pure: no I/O, no clock; garbage is tolerated per user."""
+    plan = SweepPlan()
+    table = access.get("access")
+    if not isinstance(table, dict):
+        return plan
+    expirations = table.get("user_expirations")
+    if not isinstance(expirations, dict):
+        return plan
+    enabled = table.get("user_enabled")
+    if not isinstance(enabled, dict):
+        enabled = {}
+    users = table.get("users")
+    live: list[tuple[int, str, int | None]] = []
+    for name, raw in expirations.items():
+        if name == "_probe":
+            continue
+        if not valid_user_name(name):
+            plan.checked += 1
+            plan.invalid += 1
+            continue
+        if enabled.get(name) is False:
+            continue
+        if isinstance(users, dict) and name not in users:
+            continue
+        instant = parse_expiry(raw)
+        live.append((instant if instant is not None else _FAR_FUTURE, name, instant))
+    live.sort(key=lambda item: (item[0], item[1]))
+    plan.over_limit = max(0, len(live) - max_users)
+    for _, name, instant in live[:max_users]:
+        plan.checked += 1
+        if instant is None:
+            plan.invalid += 1
+        elif instant <= now:
+            plan.due.append(name)
+    return plan
+
+
+def _load_toml(path: str) -> dict[str, Any] | None:
+    data = read_small(path, SWEEP_MAX_CONFIG_BYTES)
+    if data is None:
+        return None
+    try:
+        return tomllib.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+
+
+def _api_settings(config: Mapping[str, Any]) -> tuple[int, str]:
+    """(port, auth_header) from ``[server.api]`` (or the legacy alias ``[server.admin_api]``)."""
+    server = config.get("server")
+    api: object = None
+    if isinstance(server, dict):
+        api = server.get("api")
+        if not isinstance(api, dict):
+            api = server.get("admin_api")
+    port = DEFAULT_API_PORT
+    header = ""
+    if isinstance(api, dict):
+        listen = api.get("listen")
+        if isinstance(listen, str) and ":" in listen:
+            tail = listen.rsplit(":", 1)[1]
+            if PORT_RE.fullmatch(tail) and int(tail) <= 65535:
+                port = int(tail)
+        raw = api.get("auth_header", "")
+        header = raw if isinstance(raw, str) else ""
+    return port, header
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
+    ) -> None:
+        return None
+
+
+def _build_opener() -> urllib.request.OpenerDirector:
+    """An opener with no proxies, no redirects and only plain http."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPHandler(),
+        _NoRedirect(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+def _post_disable(
+    opener: urllib.request.OpenerDirector, base: str, name: str, header: str, timeout: float
+) -> str:
+    """POST /v1/users/<name>/disable. Returns "ok" or a short fixed error category."""
+    url = f"{base}/v1/users/{urllib.parse.quote(name, safe='')}/disable"
+    request = urllib.request.Request(url, data=b"", method="POST")  # noqa: S310 - http only
+    if header:
+        request.add_header("Authorization", header)
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            response.read(65536)
+            status = response.status
+    except urllib.error.HTTPError as exc:
+        return f"http_{exc.code}"
+    except (TimeoutError, urllib.error.URLError, OSError) as exc:
+        reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        return "timeout" if isinstance(reason, TimeoutError) else "connect"
+    except Exception:
+        return "other"
+    return "ok" if 200 <= status < 300 else f"http_{status}"
+
+
+def _sweep_base_url(cfg: Settings, port: int) -> str:
+    if cfg.test_mode:
+        override = cfg.env.get("MTPANEL_NODE_API_URL")
+        if override:
+            parsed = urllib.parse.urlsplit(override)
+            if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"):
+                return override.rstrip("/")
+            raise refuse("refused: MTPANEL_NODE_API_URL must be an http loopback URL")
+    return f"http://127.0.0.1:{port}"
+
+
+def _open_sweep_lock(ctx: Ctx) -> tuple[int | None, bool]:
+    """(fd, busy). The sweep still runs when the lock file cannot be used: availability of the
+    safety net beats exclusivity (two overlapping sweeps only repeat an idempotent /disable)."""
+    cfg = ctx.cfg
+    path = cfg.path("/var/lib/telemt/mtpanel-expire.lock")
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except OSError:
+        ctx.stderr.write("mtpanel-node: warning: sweep lock file unavailable\n")
+        return None, False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None, True
+    except OSError:
+        ctx.stderr.write("mtpanel-node: warning: sweep lock unavailable\n")
+        os.close(fd)
+        return None, False
+    if os.geteuid() == 0:  # a manual root run must not lock telemt's own timer out
+        try:
+            uid, gid = cfg.telemt_ids()
+            os.fchown(fd, uid, gid)
+        except (OSError, HelperError):
+            pass
+    return fd, False
+
+
+def verb_expire_sweep(ctx: Ctx) -> int:
+    fd, busy = _open_sweep_lock(ctx)
+    if busy:
+        ctx.say("skipped: another sweep is running")
+        return EXIT_OK
+    try:
+        return _sweep(ctx)
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _sweep(ctx: Ctx) -> int:
+    cfg = ctx.cfg
+    started = time.monotonic()
+    budget = cfg.number("MTPANEL_NODE_SWEEP_BUDGET", SWEEP_BUDGET_SECONDS)
+    http_timeout = cfg.number("MTPANEL_NODE_HTTP_TIMEOUT", SWEEP_HTTP_TIMEOUT)
+    root_cfg = _load_toml(cfg.path("/etc/telemt/telemt.toml"))
+    if root_cfg is None:
+        raise HelperError(EXIT_FAILED, "cannot read the telemt config")
+    access = _load_toml(cfg.path("/etc/telemt/access/access.toml"))
+    if access is None:
+        raise HelperError(EXIT_FAILED, "cannot read access.toml")
+    port, header = _api_settings(root_cfg)
+    if not re.fullmatch(r"[\x20-\x7e]*", header):
+        raise HelperError(EXIT_FAILED, "the configured auth_header cannot be sent")
+    plan = plan_sweep(access, cfg.now())
+    base = _sweep_base_url(cfg, port)
+    opener = _build_opener()
+    disabled = 0
+    errors = plan.invalid
+    categories: dict[str, int] = {}
+    skipped = 0
+    for index, name in enumerate(plan.due):
+        remaining = budget - (time.monotonic() - started)
+        if remaining < SWEEP_MIN_CALL_SECONDS:
+            skipped = len(plan.due) - index
+            break
+        result = _post_disable(opener, base, name, header, min(http_timeout, remaining))
+        if result == "ok":
+            disabled += 1
+        else:
+            errors += 1
+            categories[result] = categories.get(result, 0) + 1
+    ctx.say(f"checked {plan.checked} expired {len(plan.due)} disabled {disabled} errors {errors}")
+    detail = [f"{key}={categories[key]}" for key in sorted(categories)]
+    if plan.invalid:
+        detail.append(f"invalid={plan.invalid}")
+    if plan.over_limit:
+        detail.append(f"over_limit={plan.over_limit}")
+    if skipped:
+        detail.append(f"budget_skipped={skipped}")
+    if detail:
+        ctx.stderr.write("mtpanel-node: sweep detail: " + " ".join(detail) + "\n")
+    return EXIT_OK
+
+
+# ----------------------------------------------------------------------------------------
+# Dispatch
+# ----------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class VerbSpec:
+    parse: Callable[[Sequence[str]], dict[str, Any]]
+    run: Callable[..., int]
+    root: bool = True
+    lock: bool = False
+
+
+def _systemctl_verb(action: str) -> VerbSpec:
+    def _run(ctx: Ctx) -> int:
+        return verb_systemctl(ctx, action)
+
+    return VerbSpec(_no_args, _run, lock=True)
+
+
+VERBS: dict[str, VerbSpec] = {
+    "facts": VerbSpec(_no_args, verb_facts),
+    "put-binary": VerbSpec(_args_version_sha, verb_put_binary, lock=True),
+    "put-config": VerbSpec(_args_sha, verb_put_config, lock=True),
+    "put-access": VerbSpec(_args_sha, verb_put_access, lock=True),
+    "read-config": VerbSpec(_no_args, verb_read_config),
+    "install-unit": VerbSpec(_no_args, verb_install_unit, lock=True),
+    "activate": VerbSpec(_args_version, verb_activate, lock=True),
+    "start": _systemctl_verb("start"),
+    "stop": _systemctl_verb("stop"),
+    "restart": _systemctl_verb("restart"),
+    "enable": _systemctl_verb("enable"),
+    "disable": _systemctl_verb("disable"),
+    "status": VerbSpec(_no_args, verb_status),
+    "rollback-config": VerbSpec(_no_args, verb_rollback_config, lock=True),
+    "apply-firewall": VerbSpec(_args_firewall, verb_apply_firewall, lock=True),
+    "journal": VerbSpec(_args_journal, verb_journal),
+    "expire-sweep": VerbSpec(_no_args, verb_expire_sweep, root=False),
+}
+
+# Reachable only from the local command line of the child that put-access starts as telemt.
+INTERNAL_VERBS: dict[str, VerbSpec] = {
+    "__install-access": VerbSpec(_args_sha, verb_install_access_child, root=False),
+}
+
+USAGE = "usage: mtpanel-node --ssh | <verb> [args]  (verbs: " + ", ".join(VERBS) + ")"
+
+
+def resolve_command(argv: Sequence[str], env: Mapping[str, str]) -> tuple[str, list[str], bool]:
+    """(verb, args, via_ssh) from argv / $SSH_ORIGINAL_COMMAND. Validates every token."""
+    if list(argv) == ["--ssh"]:
+        raw = env.get("SSH_ORIGINAL_COMMAND", "")
+        if not raw:
+            raise refuse("refused: no command (interactive logins are not allowed)")
+        tokens = split_ssh_command(raw)
+        via_ssh = True
+    elif argv and argv[0] == "--ssh":
+        raise refuse("refused: --ssh takes no arguments")
+    elif not argv:
+        raise refuse(USAGE)
+    else:
+        tokens = list(argv)
+        via_ssh = False
+    check_tokens(tokens)
+    return tokens[0], tokens[1:], via_ssh
+
+
+def _error(stderr: IO[str], message: str) -> None:
+    try:
+        stderr.write(f"mtpanel-node: {message}\n")
+        stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    environ: Mapping[str, str] | None = None,
+    stdin: IO[bytes] | None = None,
+    stdout: IO[str] | None = None,
+    stderr: IO[str] | None = None,
+) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    env = os.environ if environ is None else environ
+    err = sys.stderr if stderr is None else stderr
+    out = sys.stdout if stdout is None else stdout
+    try:
+        if args in (["--version"], ["--help"]):
+            out.write(
+                f"mtpanel-node {HELPER_VERSION}\n" if args[0] == "--version" else USAGE + "\n"
+            )
+            return EXIT_OK
+        cfg = Settings(env)
+        source: Any = stdin
+        if source is None:
+            source = sys.stdin.buffer if sys.stdin is not None else _EmptyInput()
+        ctx = Ctx(cfg, source, out, err)
+        verb, rest, via_ssh = resolve_command(args, env)
+        table = VERBS
+        if verb.startswith("__") and not via_ssh and env.get("MTPANEL_NODE_INTERNAL") == "1":
+            table = INTERNAL_VERBS
+        spec = table.get(verb)
+        if spec is None:
+            raise refuse("refused: unknown verb")
+        params = spec.parse(rest)
+        if spec.root and cfg.uid_check and os.geteuid() != 0:
+            raise HelperError(EXIT_PRECONDITION, "this verb must run as root")
+        if spec.lock:
+            with operation_lock(cfg):
+                code = spec.run(ctx, **params)
+        else:
+            code = spec.run(ctx, **params)
+        out.flush()
+        return code
+    except HelperError as exc:
+        _error(err, exc.message)
+        return exc.code
+    except BrokenPipeError:
+        return EXIT_FAILED
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:  # never a traceback, never the exception text
+        _error(err, f"internal error ({type(exc).__name__})")
+        return EXIT_FAILED
+
+
+class _EmptyInput:
+    def read(self, size: int = -1) -> bytes:
+        return b""
+
+    def isatty(self) -> bool:
+        return False
+
+
+def _entry() -> int:
+    os.umask(0o077)
+    for stream in (sys.stdout, sys.stderr):
+        with suppress(AttributeError, ValueError):
+            stream.reconfigure(errors="backslashreplace")  # type: ignore[union-attr]
+    code = main()
+    try:
+        sys.stdout.flush()
+    except (BrokenPipeError, ValueError):
+        with suppress(OSError):
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return EXIT_FAILED
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(_entry())

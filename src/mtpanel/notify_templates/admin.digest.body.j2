@@ -1,0 +1,55 @@
+Сводка на {{ day_text }}
+{% if quiet %}
+
+Ничего срочного: сроков, превышений и открытых тревог нет.
+{% endif %}
+{% if expiring_today_total %}
+
+Истекают сегодня ({{ expiring_today_total }}):
+{% for line in expiring_today %}
+• {{ line }}
+{% endfor %}
+{% if expiring_today_more %}
+… и ещё {{ expiring_today_more }}
+{% endif %}
+{% endif %}
+{% if expiring_tomorrow_total %}
+
+Истекают завтра ({{ expiring_tomorrow_total }}):
+{% for line in expiring_tomorrow %}
+• {{ line }}
+{% endfor %}
+{% if expiring_tomorrow_more %}
+… и ещё {{ expiring_tomorrow_more }}
+{% endif %}
+{% endif %}
+{% if expired_yesterday_total %}
+
+Истекли вчера ({{ expired_yesterday_total }}):
+{% for line in expired_yesterday %}
+• {{ line }}
+{% endfor %}
+{% if expired_yesterday_more %}
+… и ещё {{ expired_yesterday_more }}
+{% endif %}
+{% endif %}
+{% if overages_total %}
+
+Превышение числа устройств ({{ overages_total }}):
+{% for line in overages %}
+• {{ line }}
+{% endfor %}
+{% if overages_more %}
+… и ещё {{ overages_more }}
+{% endif %}
+{% endif %}
+{% if alerts_total %}
+
+Открытые тревоги ({{ alerts_total }}):
+{% for line in alerts %}
+• {{ line }}
+{% endfor %}
+{% if alerts_more %}
+… и ещё {{ alerts_more }}
+{% endif %}
+{% endif %}

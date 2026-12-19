@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Напоминания{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+<link rel="stylesheet" href="/static/message_templates.css">
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+  <h1 class="h3 mb-0">Напоминания</h1>
+  <a class="btn btn-primary" href="/reminders/new">Новое правило</a>
+</div>
+<p class="text-body-secondary cat-lead">
+  Правило решает, когда и о чём напомнить: за сколько дней до окончания срока (или после него),
+  в какое время по Москве, кому и какие типы пользователей. Изменение правила не отправляет
+  ничего повторно: уже отправленные и стоящие в очереди напоминания остаются как были.
+  Пользователям сообщения не отправляются с 22:00 до 09:00 по Москве.
+</p>
+
+{% if not rules %}
+<div class="alert alert-warning" role="alert" id="no-rules">
+  Правил нет, поэтому напоминания об окончании срока не отправляются. Создайте правило: обычно
+  «за 1 день до окончания, 12:00».
+</div>
+{% elif not enabled_count %}
+<div class="alert alert-warning" role="alert" id="all-off">
+  Все правила выключены: напоминания об окончании срока не отправляются.
+</div>
+{% endif %}
+
+<div class="cat-table-wrap">
+  <table class="table table-hover align-middle cat-table">
+    <thead>
+      <tr>
+        <th scope="col">Правило</th>
+        <th scope="col">Кому</th>
+        <th scope="col">Шаблон</th>
+        <th scope="col">Типы</th>
+        <th scope="col">Состояние</th>
+        <th scope="col" class="text-end">Создано напоминаний</th>
+        <th scope="col"><span class="visually-hidden">Действия</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rule in rules %}
+      <tr id="rule-{{ rule.id }}"{% if not rule.enabled %} class="cat-row-muted"{% endif %}>
+        <td class="cat-cell-title" data-label="Правило">
+          <div class="cat-title">{{ rule.label }}</div>
+          {% if rule.is_default %}<span class="badge text-bg-info" title="Основное правило из проекта">Основное</span>{% endif %}
+        </td>
+        <td class="cat-nowrap" data-label="Кому">{{ audience_labels.get(rule.audience, rule.audience) }}</td>
+        <td data-label="Шаблон">
+          <div>{{ template_titles.get(rule.template_key, rule.template_key) }}</div>
+          <div class="cat-sub mono">{{ rule.template_key }}</div>
+        </td>
+        <td data-label="Типы">{% for kind in rule.plan_kinds %}{{ kind_labels.get(kind, kind) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <td class="cat-nowrap" data-label="Состояние">
+          {% if rule.enabled %}<span class="badge text-bg-success">Включено</span>{% else %}<span class="badge text-bg-secondary">Выключено</span>{% endif %}
+        </td>
+        <td class="text-end" data-label="Создано напоминаний">{{ rule.queued_total }}</td>
+        <td class="cat-cell-actions" data-label="">
+          <a class="btn btn-sm cat-btn-quiet" href="/reminders/{{ rule.id }}/edit">Изменить</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

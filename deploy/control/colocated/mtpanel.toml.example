@@ -1,0 +1,81 @@
+# telemt-panel configuration, COLOCATED profile (control). Install as /etc/mtpanel/mtpanel.toml
+# (owner root, mode 0644). TEMPLATE: replace the placeholders in angle brackets, e.g.
+#   deploy/control/render.sh deploy/control/colocated/mtpanel.toml.example \
+#     PANEL_HOST=admin.example.com EGRESS_IP=203.0.113.10 > /etc/mtpanel/mtpanel.toml
+# NON-SECRET values only. Secrets (bot token, SMTP password, node API headers, SSH keys) are
+# encrypted in the database with /etc/mtpanel/master.key. Unknown keys are rejected at start.
+
+env = "prod"
+base_url = "https://<PANEL_HOST>"
+
+[paths]
+state_dir = "/var/lib/mtpanel"
+run_dir = "/run/mtpanel"
+web_socket = "/run/mtpanel-web/web.sock"
+# Not created in this profile (no probe ingest, no uploader); the settings must still be paths.
+ingest_dir = "/var/lib/mtpanel-ingest"
+upload_dir = "/var/lib/mtpanel-upload"
+
+[access]
+allowed_admin_ips = ["<EGRESS_IP>/32"]
+# The existing Caddy must pass exactly one client address (see colocated/caddy-site.example).
+xff_values_expected = 1
+
+[net]
+# The host's existing AmneziaWG network (owned by network-agent; the panel only uses it).
+awg_subnet = "10.99.0.0/24"
+hub_awg_ip = "10.99.0.1"
+# Reserved for the probe (M5); unused until then but must be inside the subnet.
+probe_awg_ip = "10.99.0.200"
+ingest_port = 8081
+# Nodes on their own tunnels (control is a CLIENT of each node's AmneziaWG, so node addresses lie
+# in different subnets). Private ranges only, at most 16 entries; awg_subnet is always allowed.
+# awg_subnets = ["10.99.3.0/24", "10.99.5.0/24"]
+
+[telegram]
+# Bootstrap list of admin ids (the panel can override it: "Каналы уведомлений" screen).
+admin_user_ids = [123456789]
+admin_chat_id = 123456789
+# Page of the web trial form shown to an unknown account (the bot creates no users). Optional.
+trial_url = "https://trial.example.com/new"
+
+[smtp]
+host = "smtp.example.com"
+port = 587
+starttls = true
+user = "panel@example.com"
+from_addr = "panel@example.com"
+# Optional: display name shown in From (1-64 characters; Cyrillic is fine) and one Reply-To address.
+from_name = "Панель"
+reply_to = "support@example.com"
+admin_to = ["admin@example.com"]
+
+[backup]
+# age public key(s); the private half stays OFF this host.
+age_recipients = ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"]
+# No gcs_bucket: the owner's own backup job collects /var/lib/mtpanel/backups/*.age.
+# Small disk: four snapshots a day (see the backup timer drop-in), 4 kept, plus 3 daily ones.
+keep_local_days = 3
+hourly_keep = 4
+
+[trial]
+# Free trial access through the panel (T16): the website form and the bot share one flow. Off by
+# default; turn it on in the cutover night, after the old telemt-trial service is stopped, and
+# start the listener with `systemctl enable --now mtpanel-trial`. Details: docs/design/trial-api.md.
+enabled = false
+# The narrow listener (only POST /api/trial/request|verify): this host's tunnel address, port 7712.
+listen = "10.99.0.1:7712"
+# Who may call it: CIDRs matched against the TCP peer (the front's tunnel address). X-Forwarded-For
+# is ignored.
+allowed_sources = ["10.99.0.222/32"]
+length_hours = 24            # trial length, an exact instant (not 23:59 MSK)
+code_ttl_s = 900             # a code works 15 minutes
+code_attempts = 5            # wrong guesses per code
+resend_cooldown_s = 60       # a new code for the same address at the earliest after 60 s
+codes_per_email_hour = 3     # codes per address per hour
+codes_global_hour = 30       # codes per hour for everybody
+trials_per_day = 50          # new trials per rolling 24 hours for everybody
+delete_after_days = 7        # an unpaid trial user is deleted this many days after expiry, with the e-mail
+# One disposable-mailbox domain per line, "#" starts a comment. A missing file keeps the trial API from starting.
+disposable_domains_file = "/etc/mtpanel/disposable_domains.txt"
+plan_code = "trial"          # code of the system plan trial users get

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "plans/_parts.html" import kind_badge, active_badge, devices_text, period_text, price_text %}
+{% block title %}Тарифы{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+  <h1 class="h3 mb-0">Тарифы</h1>
+  <a class="btn btn-primary" href="/plans/new">Новый тариф</a>
+</div>
+<p class="text-body-secondary cat-lead">
+  Тариф задаёт число устройств, период продления и цену. Лимит устройств никогда не блокирует
+  подключения: превышение только отмечается в панели.
+</p>
+
+<div class="cat-table-wrap">
+  <table class="table table-hover align-middle cat-table">
+    <thead>
+      <tr>
+        <th scope="col">Тариф</th>
+        <th scope="col">Тип</th>
+        <th scope="col">Устройства</th>
+        <th scope="col">Период</th>
+        <th scope="col">Цена</th>
+        <th scope="col">Состояние</th>
+        <th scope="col" class="text-end">Пользователей</th>
+        <th scope="col"><span class="visually-hidden">Действия</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for plan in plans %}
+      <tr id="plan-{{ plan.id }}"{% if not plan.is_active %} class="cat-row-muted"{% endif %}>
+        <td class="cat-cell-title" data-label="Тариф">
+          <div class="cat-title">{{ plan.name }}</div>
+          <div class="cat-sub mono">{{ plan.code }}</div>
+          {% if plan.is_system %}
+          <span class="badge text-bg-dark" title="Служебный тариф: его нельзя изменять, отключать и удалять">Системный, только чтение</span>
+          {% endif %}
+        </td>
+        <td data-label="Тип">{{ kind_badge(plan.kind) }}</td>
+        <td class="cat-nowrap" data-label="Устройства">{{ devices_text(plan.devices) }}</td>
+        <td class="cat-nowrap" data-label="Период">{{ period_text(plan.period_unit, plan.period_count) }}</td>
+        <td class="cat-nowrap" data-label="Цена">{{ price_text(plan.price_minor, plan.currency, plan.kind) }}</td>
+        <td class="cat-nowrap" data-label="Состояние">
+          <span class="cat-badges">
+            {{ active_badge(plan.is_active) }}
+            {% if plan.bot_visible %}<span class="badge text-bg-info" title="Тариф виден в публичном боте">В боте</span>{% endif %}
+          </span>
+        </td>
+        <td class="text-end" data-label="Пользователей">
+          {% if plan.users_count %}
+          <a href="/users?plan={{ plan.id }}">{{ plan.users_count }}</a>
+          {% else %}
+          <span class="text-body-secondary">0</span>
+          {% endif %}
+        </td>
+        <td class="cat-cell-actions" data-label="">
+          <a class="btn btn-sm cat-btn-quiet" href="/plans/{{ plan.id }}/edit">{% if plan.is_system %}Открыть{% else %}Изменить{% endif %}</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if plans|length <= 1 %}
+<p class="text-body-secondary mt-3">
+  Кроме системного тарифа пока ничего нет. Создайте первый тариф: его можно будет назначать пользователям.
+</p>
+{% endif %}
+{% endblock %}

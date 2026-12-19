@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% block title %}Сверка{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+<link rel="stylesheet" href="/static/ops.css">
+<link rel="stylesheet" href="/static/reconcile.css">
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-2">Сверка с серверами</h1>
+<p class="text-body-secondary">
+  Здесь видно, как панель синхронизируется с серверами: режим, паузы, чужие пользователи и
+  переход из наблюдения в управление. Панель ничего не удаляет на серверах сама.
+</p>
+
+{% if safe_mode %}
+<div class="alert alert-warning" role="alert">Включён безопасный режим после восстановления: изменения на серверы не отправляются.</div>
+{% endif %}
+
+<section class="card mb-3" aria-labelledby="global-title" id="global-pause">
+  <div class="card-header"><h2 class="h6 mb-0" id="global-title">Общая пауза синхронизации</h2></div>
+  <div class="card-body">
+    <p class="mb-2">Сейчас: <span class="badge text-bg-{{ 'danger' if global_paused else 'success' }}" id="global-state">{{ 'включена' if global_paused else 'выключена' }}</span></p>
+    <form method="post" action="/reconcile/global-pause" class="rc-inline-form">
+      {{ csrf_input(csrf_token) }}
+      <input type="hidden" name="paused" value="{{ '0' if global_paused else '1' }}">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="confirm" value="1" id="gp-confirm" required>
+        <label class="form-check-label" for="gp-confirm">Подтверждаю: {{ 'снять паузу' if global_paused else 'остановить отправку изменений на все серверы' }}</label>
+      </div>
+      <button class="btn {{ 'btn-primary' if global_paused else 'btn-outline-danger' }}" type="submit">{{ 'Снять общую паузу' if global_paused else 'Включить общую паузу' }}</button>
+    </form>
+  </div>
+</section>
+
+{% if not views %}
+<div class="sys-empty">Серверов пока нет. Добавьте первый в разделе <a href="/servers">«Серверы»</a>.</div>
+{% endif %}
+
+{% for v in views %}
+<section class="card mb-3 rc-node" id="node-{{ v.node_id }}" aria-labelledby="node-title-{{ v.node_id }}">
+  <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+    <h2 class="h5 mb-0" id="node-title-{{ v.node_id }}"><a href="/servers/{{ v.node_id }}">{{ v.name }}</a></h2>
+    <span class="badge text-bg-secondary">{{ v.status_label }}</span>
+    <span class="badge text-bg-{{ 'primary' if v.mode == 'managed' else 'info' }}" data-role="mode">{{ v.mode_label }}</span>
+  </div>
+  <div class="card-body">
+
+    <h3 class="h6">Синхронизация</h3>
+    {% if v.paused %}
+    <div class="alert alert-danger" role="alert" data-role="paused">
+      Синхронизация остановлена: {{ v.pause_reason }}.
+      {% if v.can_allow %}
+      <form method="post" action="/reconcile/nodes/{{ v.node_id }}/allow" class="d-inline-block mt-2">
+        {{ csrf_input(csrf_token) }}
+        <button class="btn btn-danger" type="submit" data-confirm="Разрешить массовое изменение на 30 минут? Проверьте, что оно задумано.">Разрешить</button>
+      </form>
+      {% else %}
+      <div class="small mt-1">Снять паузу можно, вернув сервер в наблюдение, и затем заново подтвердив переход.</div>
+      {% endif %}
+    </div>
+    {% elif v.mode == 'managed' %}
+    <p class="mb-2">Работает. Изменений в очереди: <strong data-role="pending">{{ v.pending }}</strong>.</p>
+    {% else %}
+    <p class="mb-2 text-body-secondary">Сервер наблюдается: панель на него ничего не отправляет.</p>
+    {% endif %}
+    {% if v.error_classes %}
+    <p class="mb-2 small">Последние ошибки:
+      {% for label, n in v.error_classes %}<span class="badge text-bg-warning">{{ label }}: {{ n }}</span> {% endfor %}
+    </p>
+    {% endif %}
+    {% if v.switch and v.switch.state == 'pending' %}
+    <p class="small mb-2">Переход в управление выполняется: подтверждено изменений {{ v.switch.expected_count }}.</p>
+    {% elif v.switch and v.switch.state == 'failed' %}
+    <p class="small text-danger mb-2">Переход в управление отменён: сервер не принял запись ({{ v.switch.error_class or 'ошибка' }}).</p>
+    {% elif v.switch and v.switch.state == 'mismatch' %}
+    <p class="small text-danger mb-2">Число изменений не совпало с подтверждённым (ожидалось {{ v.switch.expected_count }}, выполнено {{ v.switch.applied }}).</p>
+    {% endif %}
+
+    <h3 class="h6 mt-3">Расхождения</h3>
+    {% if v.drift %}
+    <ul class="rc-list">
+      {% for label, n in v.drift %}<li>{{ label }}: <strong>{{ n }}</strong></li>{% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-body-secondary mb-2">Расхождений нет или сравнения ещё не было.</p>
+    {% endif %}
+
+    <h3 class="h6 mt-3">Чужие пользователи на сервере</h3>
+    {% if v.unknown.entries or v.unknown.unlisted %}
+    <form method="post" action="/reconcile/nodes/{{ v.node_id }}/accept" id="accept-form-{{ v.node_id }}">
+      {{ csrf_input(csrf_token) }}
+      <div class="rc-table-wrap">
+      <table class="table rc-table" aria-label="Чужие пользователи сервера {{ v.name }}">
+        <thead><tr><th scope="col">Принять</th><th scope="col">Имя</th><th scope="col">Откуда</th><th scope="col">Статус</th></tr></thead>
+        <tbody>
+        {% for e in v.unknown.entries %}
+        <tr>
+          <td data-label="Принять">{% if e.acceptable and e.reason == 'not_in_panel' %}<input class="form-check-input" type="checkbox" name="username" value="{{ e.username }}" aria-label="Принять {{ e.username }}">{% else %}—{% endif %}</td>
+          <td data-label="Имя" class="mono rc-name">{{ e.username }}</td>
+          <td data-label="Откуда">{{ 'удалён в панели, остался на сервере' if e.reason == 'deleted_in_panel' else 'панель его не знает' }}</td>
+          <td data-label="Статус">
+            {% if e.command %}<span class="badge text-bg-{{ 'success' if e.command.state == 'done' else ('danger' if e.command.state == 'failed' else 'secondary') }}">{{ command_state[e.command.state] }}</span>
+              {% if e.command.message %}<div class="small">{{ e.command.message }}</div>{% endif %}{% else %}—{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% if v.unknown.unlisted %}<p class="small text-body-secondary">И ещё {{ v.unknown.unlisted }}: имена не переданы (в сводке не больше 20).</p>{% endif %}
+      <button class="btn btn-primary" type="submit">Принять отмеченных в панель</button>
+      <span class="small text-body-secondary ms-2">Секрет, срок и состояние берутся с сервера; тариф «Импорт (не назначен)».</span>
+    </form>
+    {% if v.can_delete %}
+    <details class="mt-3">
+      <summary>Удалить пользователя с сервера</summary>
+      <form method="post" action="/reconcile/nodes/{{ v.node_id }}/delete" class="rc-inline-form mt-2" data-confirm="Удалить пользователя с сервера? Это необратимо.">
+        {{ csrf_input(csrf_token) }}
+        <label class="form-label" for="del-name-{{ v.node_id }}">Имя пользователя</label>
+        <input class="form-control" id="del-name-{{ v.node_id }}" name="username" maxlength="64" autocomplete="off" required>
+        <label class="form-label mt-2" for="del-confirm-{{ v.node_id }}">Для подтверждения введите имя ещё раз</label>
+        <input class="form-control" id="del-confirm-{{ v.node_id }}" name="confirm" maxlength="64" autocomplete="off" required>
+        <button class="btn btn-outline-danger mt-2" type="submit">Удалить с сервера</button>
+      </form>
+    </details>
+    {% else %}
+    <p class="small text-body-secondary mt-2">Удаление с сервера доступно только для работающего сервера в режиме управления без паузы.</p>
+    {% endif %}
+    {% else %}
+    <p class="text-body-secondary mb-2">Чужих пользователей нет.</p>
+    {% endif %}
+
+    <h3 class="h6 mt-3">Переход в режим управления</h3>
+    {% if v.mode == 'managed' %}
+    <form method="post" action="/reconcile/nodes/{{ v.node_id }}/observe" data-confirm="Вернуть сервер в наблюдение? Панель перестанет отправлять на него изменения.">
+      {{ csrf_input(csrf_token) }}
+      <button class="btn btn-outline-secondary" type="submit">Вернуть в наблюдение</button>
+    </form>
+    {% else %}
+    {% if v.blockers %}
+    <ul class="rc-list rc-blockers" data-role="blockers">
+      {% for text in v.blockers %}<li>{{ text }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if v.gate.unexpected %}
+    <p class="mb-1">Неожиданные расхождения:</p>
+    <ul class="rc-list">
+      {% for item in v.gate.unexpected %}<li><span class="mono rc-name">{{ item.username }}</span> — {{ v.class_labels.get(item.kind, item.kind) }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if v.gate.unlisted_unknown %}<p class="small">Ещё чужих пользователей без имён в сводке: {{ v.gate.unlisted_unknown }}.</p>{% endif %}
+    {% if v.gate.ready %}
+    <form method="post" action="/reconcile/nodes/{{ v.node_id }}/managed" id="switch-form-{{ v.node_id }}">
+      {{ csrf_input(csrf_token) }}
+      <input type="hidden" name="digest" value="{{ v.gate.digest }}">
+      <p class="mb-1">Панель выполнит на сервере {{ v.gate.expected_count }} изменений. Подтвердите список:</p>
+      {% if v.gate.expected %}
+      <ul class="rc-list rc-expected">
+        {% for item in v.gate.expected %}
+        <li>
+          <label><input class="form-check-input rc-item" type="checkbox" name="confirm" value="{{ item.id }}">
+            <span class="mono rc-name">{{ item.username }}</span> — {{ v.class_labels.get(item.kind, item.kind) }}</label>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-body-secondary">Изменений нет: сервер уже совпадает с панелью.</p>
+      {% endif %}
+      <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="confirm_all" value="1" id="confirm-all-{{ v.node_id }}">
+        <label class="form-check-label" for="confirm-all-{{ v.node_id }}">Подтверждаю список выше целиком</label>
+      </div>
+      <button class="btn btn-primary" type="submit" data-confirm="Перевести сервер в режим управления? Панель начнёт менять пользователей на нём.">Перевести в управление</button>
+      <p class="small text-body-secondary mt-2">Первым делом панель создаст служебного пользователя _probe: так проверяется запись на сервер. Если запись не удастся, сервер сам вернётся в наблюдение.</p>
+    </form>
+    {% endif %}
+    {% endif %}
+
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

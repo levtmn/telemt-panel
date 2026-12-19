@@ -1,0 +1,11 @@
+# Managed by mtpanel-node install-unit; local edits are overwritten.
+[Unit]
+Description=mtpanel expiry safety net, every minute at second 05
+
+[Timer]
+OnCalendar=*:*:05
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

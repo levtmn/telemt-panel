@@ -1,0 +1,54 @@
+# telemt-panel hub sanity check (design 1.2, 1.7): awg0 allowed-ips and forwarding sysctls.
+# Writes ONLY boolean results to /run/mtpanel-hubcheck/result.json (no keys, no addresses).
+#
+# Deviations from the shared list (each one is the minimum this job needs):
+# - ProcSubset=all: the forwarding sysctls live in /proc/sys, which ProcSubset=pid hides.
+# - CapabilityBoundingSet=CAP_NET_ADMIN instead of an empty set: `awg show` queries the kernel
+#   module over generic netlink, which requires it.
+# - RestrictAddressFamilies also lists AF_NETLINK, which `awg show` needs for the same reason.
+# - Oneshot, so Restart= is not set (systemd refuses Restart=always for Type=oneshot).
+
+[Unit]
+Description=telemt-panel hub check (awg0 allowed-ips, forwarding sysctls)
+Documentation=https://github.com/levtmn/telemt-panel
+After=awg-quick@awg0.service
+StartLimitIntervalSec=0
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+Environment=MTPANEL_CONFIG=/etc/mtpanel/mtpanel.toml
+ExecStart=/opt/mtpanel/current/deploy/control/hubcheck.sh
+ReadWritePaths=/run/mtpanel-hubcheck
+# Only web and worker may hold the master key (design 1.2, 11.5). The file is root:0400, which
+# a root unit could still read, so it is hidden from every other unit at the mount level too.
+InaccessiblePaths=-/etc/mtpanel/master.key
+TimeoutStartSec=2min
+MemoryMax=128M
+
+# Shared hardening list (design 1.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=all
+UMask=0027
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallFilter=@system-service
+
+# Extra hardening that is compatible with every mtpanel unit
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

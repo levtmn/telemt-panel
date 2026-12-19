@@ -1,0 +1,149 @@
+{#- The provisioning forms of a server (design 10.4). Embedded in the page and returned alone by
+    GET /servers/<id>/provision/panel. Plain POST forms: nothing needs JavaScript but the
+    confirmation question (data-confirm). `v` is the ProvisionView, `csrf_token` the session token. -#}
+{% from "_macros.html" import csrf_input %}
+{% set n = v.node %}
+{% set base = "/servers/" ~ n.id ~ "/provision" %}
+<div class="prov" id="prov-panel">
+
+  <section class="card mb-4" aria-labelledby="prov-prep-title" id="prov-prep">
+    <div class="card-header"><h2 class="h6 mb-0" id="prov-prep-title">Подготовка сервера</h2></div>
+    <div class="card-body">
+      <ol class="prov-steps ps-3 mb-0">
+        <li class="mb-3">
+          <strong>Ключ SSH панели.</strong>
+          {% if v.ssh_public_key %}
+          <span class="badge text-bg-success">назначен</span>
+          <div class="mono break-all prov-key mt-1" id="prov-ssh-pub">{{ v.ssh_public_key }}</div>
+          {% else %}
+          <span class="badge text-bg-warning">не назначен</span>
+          <form method="post" action="{{ base }}/ssh-key" class="mt-2">
+            {{ csrf_input(csrf_token) }}
+            <button class="btn btn-primary btn-sm" type="submit">Создать и назначить ключ</button>
+          </form>
+          {% endif %}
+        </li>
+        <li class="mb-3">
+          <strong>Скрипт подготовки (bootstrap).</strong>
+          Запустите его один раз от root на чистом сервере: он ставит помощника, создаёт пользователей и печатает ключ хоста.
+          {% if v.ssh_public_key %}
+          <div class="mt-1"><a class="btn btn-sm cat-btn-quiet" href="{{ base }}/bootstrap.sh" id="prov-bootstrap">Скачать bootstrap-скрипт</a></div>
+          {% endif %}
+          <div class="text-body-secondary small mt-1">Или командой: <span class="mono break-all">{{ v.bootstrap_command }}</span></div>
+          {% if v.helper_outdated %}
+          <p class="prov-error mb-0 mt-2" role="status" id="prov-outdated">Помощник на сервере устарел (версия {{ n.helper_version }}, нужна {{ v.required_helper }}): запустите bootstrap-скрипт заново.</p>
+          {% elif n.helper_version %}
+          <div class="text-body-secondary small mt-1">Версия помощника на сервере: {{ n.helper_version }}.</div>
+          {% endif %}
+        </li>
+        <li>
+          <strong>Ключ хоста SSH.</strong>
+          {% if v.fingerprints %}
+          <span class="badge text-bg-success">закреплён</span>
+          {% for fp in v.fingerprints %}<div class="mono break-all prov-key mt-1">{{ fp }}</div>{% endfor %}
+          <form method="post" action="{{ base }}/host-key" class="mt-2">
+            {{ csrf_input(csrf_token) }}
+            <label class="form-label small" for="f-host_key_repin">Новый ключ хоста (после переустановки системы)</label>
+            <textarea class="form-control mono" id="f-host_key_repin" name="host_key" rows="2" maxlength="4000" required></textarea>
+            <div class="form-check mt-2">
+              <input class="form-check-input" type="checkbox" id="f-repin" name="repin" value="1" required>
+              <label class="form-check-label" for="f-repin">Я понимаю: ключ заменяется только после проверки сервера</label>
+            </div>
+            <button class="btn cat-btn-quiet btn-sm mt-2" type="submit" data-confirm="Перепривязать ключ хоста? Панель будет доверять новому ключу.">Перепривязать ключ</button>
+          </form>
+          {% else %}
+          <span class="badge text-bg-warning">не закреплён</span>
+          <form method="post" action="{{ base }}/host-key" class="mt-2">
+            {{ csrf_input(csrf_token) }}
+            <label class="form-label small" for="f-host_key">Вставьте строку(и) из вывода bootstrap-скрипта</label>
+            <textarea class="form-control mono" id="f-host_key" name="host_key" rows="2" maxlength="4000" placeholder="ssh-ed25519 AAAA…" required></textarea>
+            <div class="form-text">Панель никогда не принимает ключ хоста сама при первом подключении.</div>
+            <button class="btn btn-primary btn-sm mt-2" type="submit">Закрепить ключ</button>
+          </form>
+          {% endif %}
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  {% if v.check %}
+  <section class="card mb-4" aria-labelledby="prov-check-title" id="prov-check">
+    <div class="card-header"><h2 class="h6 mb-0" id="prov-check-title">Результат проверки</h2></div>
+    <div class="card-body">
+      <dl class="cat-facts mb-0">
+        <dt>Архитектура</dt><dd>{{ v.check.arch or "—" }}</dd>
+        <dt>Помощник</dt><dd>{{ v.check.helper_version or "—" }}</dd>
+        <dt>Версия telemt на ноде</dt><dd>{{ v.check.current_version or "не установлена" }}</dd>
+        <dt>Версии на диске</dt><dd>{{ v.check.installed_versions|join(", ") or "—" }}</dd>
+        <dt>Файрвол</dt>
+        <dd>{% if v.check.firewall_blocked %}<span class="prov-error">блокирует порты {{ v.check.firewall_blocked|join(", ") }}</span>{% else %}не мешает{% endif %}</dd>
+      </dl>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card mb-4" aria-labelledby="prov-actions-title" id="prov-actions">
+    <div class="card-header"><h2 class="h6 mb-0" id="prov-actions-title">Действия</h2></div>
+    <div class="card-body">
+      {% if v.busy %}<p class="text-body-secondary small">Сейчас на сервере выполняется задача; повторное действие того же вида не создаст дубликат.</p>{% endif %}
+      {% if not v.actions %}
+      <p class="text-body-secondary mb-0">В состоянии «{{ n.status }}» действий нет.</p>
+      {% endif %}
+      <div class="d-flex flex-wrap gap-2">
+        {% if 'check' in v.action_codes %}
+        <form method="post" action="{{ base }}/check">{{ csrf_input(csrf_token) }}<button class="btn cat-btn-quiet" type="submit">Проверить</button></form>
+        {% endif %}
+        {% if 'config' in v.action_codes %}
+        <a class="btn cat-btn-quiet" href="{{ base }}/config" id="prov-config-link">Обновить конфигурацию</a>
+        {% endif %}
+        {% if 'firewall' in v.action_codes %}
+        <form method="post" action="{{ base }}/firewall">{{ csrf_input(csrf_token) }}<button class="btn cat-btn-quiet" type="submit">Применить файрвол</button></form>
+        {% endif %}
+        {% if 'rotate_auth' in v.action_codes %}
+        <form method="post" action="{{ base }}/rotate-auth">{{ csrf_input(csrf_token) }}<button class="btn cat-btn-quiet" type="submit" data-confirm="Сменить ключ API? Нода перезапустится, соединения оборвутся на несколько секунд.">Ротация ключа API</button></form>
+        {% endif %}
+        {% if 'pause' in v.action_codes %}
+        <form method="post" action="{{ base }}/pause">{{ csrf_input(csrf_token) }}<button class="btn cat-btn-quiet" type="submit" data-confirm="Остановить telemt на сервере? Пользователи потеряют доступ через него.">Пауза</button></form>
+        {% endif %}
+        {% if 'resume' in v.action_codes %}
+        <form method="post" action="{{ base }}/resume">{{ csrf_input(csrf_token) }}<button class="btn btn-primary" type="submit">Возобновить</button></form>
+        {% endif %}
+      </div>
+
+      {% if 'install' in v.action_codes %}
+      <hr>
+      <form method="post" action="{{ base }}/install" id="prov-install-form">
+        {{ csrf_input(csrf_token) }}
+        {% if n.layout == 'legacy' %}
+        <h3 class="h6">Принять под управление панели</h3>
+        <p class="small text-body-secondary">Бинарный файл telemt и юнит будут заменены управляемыми, перезапуск один, ссылки пользователей сохранятся. Все пользователи панели записываются на ноду. Сначала проверьте ноду и данные из её конфигурации.</p>
+        <a class="btn btn-sm cat-btn-quiet mb-2" href="{{ base }}/adoption">Данные из конфигурации ноды</a>
+        <input type="hidden" name="enable_users" value="1">
+        <button class="btn btn-primary" type="submit" data-confirm="Принять сервер под управление панели? Telemt будет перезапущен.">Принять сервер</button>
+        {% else %}
+        <h3 class="h6">Установить telemt</h3>
+        <p class="small text-body-secondary">Закреплённая версия: <strong>{{ v.pinned_version or "не закреплена" }}</strong>. Установка занимает несколько минут.</p>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="f-enable_users" name="enable_users" value="1" checked>
+          <label class="form-check-label" for="f-enable_users">Записать на ноду всех пользователей панели</label>
+          <div class="form-text">Без галочки на ноду попадёт только служебный пользователь проверки. Секреты пользователей уходят на ноду по SSH.</div>
+        </div>
+        <button class="btn btn-primary" type="submit" {% if not v.pinned_version %}disabled{% endif %}>Установить</button>
+        {% endif %}
+      </form>
+      {% endif %}
+
+      {% if 'remove' in v.action_codes %}
+      <hr>
+      <form method="post" action="{{ base }}/remove" id="prov-remove-form">
+        {{ csrf_input(csrf_token) }}
+        <h3 class="h6 text-danger">Удалить сервер</h3>
+        <p class="small text-body-secondary">Telemt будет остановлен, точки входа сервера выведены из ссылок. Для подтверждения введите имя сервера.</p>
+        <label class="form-label small" for="f-confirm_name">Имя сервера: <span class="mono">{{ n.name }}</span></label>
+        <input class="form-control mb-2" id="f-confirm_name" name="confirm_name" type="text" autocomplete="off" maxlength="64" required>
+        <button class="btn btn-outline-danger" type="submit" data-confirm="Удалить сервер из панели? Это нельзя отменить.">Удалить</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+</div>

@@ -1,0 +1,90 @@
+{
+  "templates": {
+    "1day": "Your access expires tomorrow, {date}. Please contact the administrator.",
+    "expired": "Your access expired on {date}. Please contact the administrator.",
+    "renewed": "Hello! Your Telegram proxy access has been extended until {date}."
+  },
+  "users": {
+    "alice": {
+      "email": "alice@example.com",
+      "notify": true,
+      "sent_1day_user": null,
+      "sent_1day_admin": null,
+      "sent_expired_user": null,
+      "sent_expired_admin": null,
+      "max_active_ips": 3,
+      "max_active_ips_at": "2026-03-01T10:00:00Z",
+      "last_seen": "2026-03-02T11:00:00Z"
+    },
+    "bob": {
+      "email": "",
+      "notify": false,
+      "sent_1day_user": "2026-07-30",
+      "sent_1day_admin": null,
+      "sent_expired_user": null,
+      "sent_expired_admin": null
+    },
+    "carol": {
+      "email": "carol@example.com",
+      "notify": true,
+      "sent_1day_user": null,
+      "sent_1day_admin": null,
+      "sent_expired_user": null,
+      "sent_expired_admin": null,
+      "nickname": "c"
+    },
+    "dave": {
+      "email": "not an address",
+      "notify": true,
+      "sent_1day_user": null,
+      "sent_1day_admin": null,
+      "sent_expired_user": null,
+      "sent_expired_admin": null,
+      "max_active_ips": 1,
+      "max_active_ips_at": "2026-01-15T08:30:00Z"
+    },
+    "erin": {
+      "email": "erin@example.com",
+      "notify": true,
+      "sent_1day_user": "2025-11-29",
+      "sent_1day_admin": "2025-11-29",
+      "sent_expired_user": "2025-12-01",
+      "sent_expired_admin": "2025-12-01",
+      "max_active_ips": 2,
+      "max_active_ips_at": "2025-10-20T19:00:00Z"
+    },
+    "ivan": {
+      "email": "",
+      "notify": false,
+      "sent_1day_user": null,
+      "sent_1day_admin": null,
+      "sent_expired_user": null,
+      "sent_expired_admin": null
+    },
+    "judy": {
+      "email": "judy@example.com",
+      "notify": true,
+      "sent_1day_user": null,
+      "sent_1day_admin": null,
+      "sent_expired_user": null,
+      "sent_expired_admin": null
+    },
+    "olivia": {
+      "email": "",
+      "notify": false,
+      "sent_1day_user": null,
+      "sent_1day_admin": null,
+      "sent_expired_user": null,
+      "sent_expired_admin": null,
+      "max_active_ips": "many"
+    },
+    "ghost": {
+      "email": "ghost@example.com",
+      "notify": true,
+      "sent_1day_user": null,
+      "sent_1day_admin": null,
+      "sent_expired_user": null,
+      "sent_expired_admin": null
+    }
+  }
+}

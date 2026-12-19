@@ -1,0 +1,22 @@
+{#- The preview fragment (htmx target #preview) and the same block on the full page. Output is text
+    escaped by autoescape; nothing here is ever marked safe. -#}
+{% if preview %}
+{% if preview.problems %}
+<div class="alert alert-danger" role="alert" id="preview-problems">
+  <strong>Шаблон не принят:</strong>
+  <ul class="mb-0">
+    {% for problem in preview.problems %}<li>{{ problem }}</li>{% endfor %}
+  </ul>
+</div>
+{% else %}
+<div class="mt-preview" id="preview-result">
+  {% if preview.subject is not none %}
+  <div class="mt-preview-label">Тема</div>
+  <div class="mt-preview-subject">{{ preview.subject }}</div>
+  {% endif %}
+  <div class="mt-preview-label">Текст</div>
+  <pre class="mt-preview-body">{{ preview.body }}</pre>
+  <p class="form-text mb-0">Данные примерные. Ссылки для подключения здесь скрыты, в настоящем сообщении подставляются при отправке.</p>
+</div>
+{% endif %}
+{% endif %}

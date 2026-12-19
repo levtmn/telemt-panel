@@ -1,0 +1,66 @@
+{#- Small pieces shared by the Users pages. Macros do not see the page context: pass what they need. -#}
+
+{% macro observe_banner(text) %}
+{% if text %}<div class="alert alert-warning users-observe" role="note">{{ text }}</div>{% endif %}
+{% endmacro %}
+
+{#- `view` is an ExpiryView: css_class and badge_text are computed by the route module. -#}
+{% macro expiry_badge(view) -%}
+<span class="badge users-expiry {{ view.css_class }}">{{ view.badge_text }}</span>
+{%- endmacro %}
+
+{#- A card for data that does not exist yet: honest text, never a made-up number. -#}
+{% macro no_data(title, text) %}
+<section class="card h-100">
+  <div class="card-header">{{ title }}</div>
+  <div class="card-body users-no-data">{{ text }}</div>
+</section>
+{% endmacro %}
+
+{#- Category input with the existing categories as suggestions (a datalist needs no script). -#}
+{% macro category_field(value, error, options) %}
+<div class="mb-3">
+  <label class="form-label" for="f-category">Категория</label>
+  <input class="form-control{% if error %} is-invalid{% endif %}" id="f-category" name="category"
+         type="text" list="category-options" maxlength="64" autocomplete="off"
+         value="{{ value }}"{% if error %} aria-invalid="true" aria-describedby="e-category"{% endif %}>
+  <datalist id="category-options">
+    {% for name in options %}
+    <option value="{{ name }}"></option>
+    {% endfor %}
+  </datalist>
+  {% if error %}<div class="invalid-feedback" id="e-category">{{ error }}</div>{% endif %}
+  <div class="form-text">Например: друзья, коллеги, семья. Можно оставить пустым.</div>
+</div>
+{% endmacro %}
+
+{#- Form-level errors (not tied to one field). -#}
+{% macro general_errors(messages) %}
+{% for message in messages %}
+<div class="alert alert-danger" role="alert">{{ message }}</div>
+{% endfor %}
+{% endmacro %}
+
+{#- A compact labelled <select> for the list filters; `options` are (value, label) pairs. -#}
+{% macro filter_select(name, label, options, value, extra_class="") %}
+<div class="users-filter{% if extra_class %} {{ extra_class }}{% endif %}">
+  <label class="form-label small mb-1" for="flt-{{ name }}">{{ label }}</label>
+  <select class="form-select form-select-sm" id="flt-{{ name }}" name="{{ name }}">
+    {% for opt_value, opt_label in options %}
+    <option value="{{ opt_value }}"{% if opt_value|string == value|string %} selected{% endif %}>{{ opt_label }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% endmacro %}
+
+{#- A confirmation checkbox. `error` is a Russian message; `required` lets the browser refuse an
+    unchecked box before the request is sent (the server checks it again). -#}
+{% macro confirm_checkbox(name, label, error=None, checked=False, required=False) %}
+<div class="form-check mb-3">
+  <input class="form-check-input{% if error %} is-invalid{% endif %}" type="checkbox" id="f-{{ name }}" name="{{ name }}" value="1"
+         {%- if checked %} checked{% endif %}{% if required %} required{% endif %}
+         {%- if error %} aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
+  <label class="form-check-label" for="f-{{ name }}">{{ label }}</label>
+  {% if error %}<div class="invalid-feedback d-block" id="e-{{ name }}">{{ error }}</div>{% endif %}
+</div>
+{% endmacro %}

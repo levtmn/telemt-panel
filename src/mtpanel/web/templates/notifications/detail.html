@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "notifications/_parts.html" import who, status, actions %}
+{% block title %}Уведомление №{{ view.row.id }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+<link rel="stylesheet" href="/static/ops.css">
+<link rel="stylesheet" href="/static/notifications.css">
+{% endblock %}
+{% block content %}
+{% set row = view.row %}
+<p class="small mb-1"><a href="/notifications">← Все уведомления</a></p>
+<h1 class="h3 mb-3">Уведомление №{{ row.id }}</h1>
+
+<section class="card sys-panel mb-3" aria-labelledby="h-state">
+  <div class="card-body">
+    <h2 class="h5" id="h-state">Состояние</h2>
+    <dl class="ntf-dl">
+      <dt>Статус</dt><dd>{{ status(view) }}</dd>
+      <dt>Шаблон</dt><dd>{% if view.template_known %}{{ view.template_label }}{% else %}<code>{{ view.template_label }}</code>{% endif %}{% if row.is_fallback %} (копия по e-mail){% endif %}</dd>
+      <dt>Канал</dt><dd>{{ view.channel_label }}</dd>
+      <dt>Получатель</dt><dd class="mono">{{ row.recipient or "—" }}</dd>
+      <dt>Пользователь</dt><dd>{{ who(row) }}</dd>
+      <dt>Попытки</dt><dd>{{ row.attempts }} из {{ max_attempts }}</dd>
+      <dt>Последняя ошибка</dt><dd>{% if row.last_error %}<span class="ntf-error">{{ row.last_error }}</span>{% else %}—{% endif %}</dd>
+      <dt>Ключ дедупликации</dt><dd class="mono">{{ detail.dedup_key }}</dd>
+      <dt>Привязка к сроку</dt><dd>{% if detail.ref_expires_at is none %}нет{% else %}{{ detail.ref_expires_at|expiry_ru }}{% endif %}</dd>
+      <dt>Приоритет</dt><dd>{{ detail.priority }}</dd>
+      {% if detail.provider_msg_id %}<dt>Номер у провайдера</dt><dd class="mono">{{ detail.provider_msg_id }}</dd>{% endif %}
+      {% if detail.fallback_for %}<dt>Копия сообщения</dt><dd><a href="/notifications/{{ detail.fallback_for }}">№{{ detail.fallback_for }}</a></dd>{% endif %}
+      {% if detail.fallback_copy %}<dt>Копия по e-mail</dt><dd><a href="/notifications/{{ detail.fallback_copy }}">№{{ detail.fallback_copy }}</a></dd>{% endif %}
+    </dl>
+    {{ actions(view, action_labels, action_confirm, csrf_token, next_target) }}
+  </div>
+</section>
+
+<section class="card sys-panel mb-3" aria-labelledby="h-timeline">
+  <div class="card-body">
+    <h2 class="h5" id="h-timeline">Хронология</h2>
+    <ol class="ntf-timeline">
+      {% for at, label in detail.timeline %}
+      <li>{{ at|dt_msk }}: {{ label }}</li>
+      {% endfor %}
+    </ol>
+    <p class="ops-small ops-muted mb-0 mt-2">Журнал хранит время создания, последней попытки и доставки; отдельной записи на каждую попытку нет.</p>
+  </div>
+</section>
+
+<section class="card sys-panel mb-3" aria-labelledby="h-text">
+  <div class="card-body">
+    <h2 class="h5" id="h-text">Текст сообщения</h2>
+    <p class="ops-small ops-muted">Так он сохранён в журнале: секреты и ссылки скрыты.</p>
+    {% if detail.subject %}<p class="mb-2"><strong>Тема:</strong> {{ detail.subject }}</p>{% endif %}
+    <pre class="ntf-body">{{ detail.body }}</pre>
+  </div>
+</section>
+{% endblock %}

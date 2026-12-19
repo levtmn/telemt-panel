@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Установка · {{ v.node.name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+<link rel="stylesheet" href="/static/provision.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/servers/{{ v.node.id }}">← Сервер «{{ v.node.name }}»</a></nav>
+<h1 class="h3 cat-heading">Установка и обслуживание: {{ v.node.name }}</h1>
+<p class="text-body-secondary">Состояние сервера: {{ v.node.status }}, установка telemt: {% if v.node.layout == "legacy" %}не панелью{% else %}панелью{% endif %}. Действия выполняет воркер; веб-панель к серверу не подключается.</p>
+{% include "node_actions/_jobs.html" %}
+{% include "node_actions/_panel.html" %}
+{% endblock %}

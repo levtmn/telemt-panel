@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, select_field, textarea_field %}
+{% from "servers/_parts.html" import observe_banner, general_errors %}
+{% set editing = mode == "edit" %}
+{% block title %}{% if editing %}Сервер {{ node.name }}{% else %}Новый сервер{% endif %}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+{% endblock %}
+{% block content %}
+{% if editing %}
+<nav class="mb-2"><a href="/servers/{{ node.id }}">← Сервер {{ node.name }}</a></nav>
+<h1 class="h3 mb-3">Изменить сервер</h1>
+{% else %}
+<nav class="mb-2"><a href="/servers">← Серверы</a></nav>
+<h1 class="h3 mb-3">Новый сервер</h1>
+{% endif %}
+{{ observe_banner(observe_text) }}
+
+<div class="card cat-form-card">
+  <div class="card-body">
+    <form method="post" action="{% if editing %}/servers/{{ node.id }}{% else %}/servers{% endif %}">
+      {{ csrf_input(csrf_token) }}
+      {{ general_errors(form.general) }}
+
+      {{ field("name", "Имя", autocapitalize="none", spellcheck=false, value=form.values.get("name", ""), required=True,
+               error=form.errors.get("name"), maxlength=32, autocomplete="off", autofocus=not editing,
+               help="Короткое имя латиницей: строчные буквы, цифры, «-» и «_», до 32 символов, например node-1.") }}
+
+      <div class="row g-3">
+        <div class="col-sm-6">
+          {{ field("public_ipv4", "Публичный IPv4", autocapitalize="none", spellcheck=false, value=form.values.get("public_ipv4", ""), required=True,
+                   error=form.errors.get("public_ipv4"), maxlength=45, autocomplete="off", inputmode="decimal",
+                   help="Внешний адрес сервера. Частные и служебные адреса не подходят.") }}
+        </div>
+        <div class="col-sm-6">
+          {{ field("public_ipv6", "Публичный IPv6", autocapitalize="none", spellcheck=false, value=form.values.get("public_ipv6", ""),
+                   error=form.errors.get("public_ipv6"), maxlength=45, autocomplete="off",
+                   help="Необязательно.") }}
+        </div>
+      </div>
+
+      {{ field("awg_ip", "Адрес в туннеле AWG", autocapitalize="none", spellcheck=false, value=form.values.get("awg_ip", ""), required=True,
+               error=form.errors.get("awg_ip"), maxlength=45, autocomplete="off", inputmode="decimal",
+               help=("Адрес сервера внутри одной из разрешённых подсетей: " ~ awg_subnet ~ ". Только по нему панель будет обращаться к серверу. Адрес 127.0.0.1 — для самого сервера панели (его telemt, без SSH); такой сервер может быть только один.") if awg_subnet else "Адрес сервера внутри туннеля AWG. Адрес 127.0.0.1 — для самого сервера панели.") }}
+
+      {{ field("panel_ip", "Адрес панели в туннеле узла", autocapitalize="none", spellcheck=false, value=form.values.get("panel_ip", ""),
+               error=form.errors.get("panel_ip"), maxlength=45, autocomplete="off", inputmode="decimal",
+               help="Необязательно. Адрес, с которого узел видит панель в своём туннеле (он попадает в белый список API и в from= для SSH). Пусто — адрес хаба из настроек панели. Для сервера 127.0.0.1 оставьте пустым.") }}
+
+      {{ field("tls_domain", "TLS-домен (SNI)", autocapitalize="none", spellcheck=false, value=form.values.get("tls_domain", ""), required=True,
+               error=form.errors.get("tls_domain"), maxlength=253, autocomplete="off",
+               help="Домен для fake-TLS, например www.example.com.") }}
+
+      <div class="row g-3">
+        <div class="col-6 col-sm-3">
+          {{ field("listen_port", "Порт прокси", value=form.values.get("listen_port", ""), type="number", required=True,
+                   error=form.errors.get("listen_port"), min=1, max=65535, inputmode="numeric") }}
+        </div>
+        <div class="col-6 col-sm-3">
+          {{ field("mirror_listen_port", "Порт зеркала", value=form.values.get("mirror_listen_port", ""), type="number", required=True,
+                   error=form.errors.get("mirror_listen_port"), min=1, max=65535, inputmode="numeric") }}
+        </div>
+        <div class="col-6 col-sm-3">
+          {{ field("api_port", "Порт API", value=form.values.get("api_port", ""), type="number", required=True,
+                   error=form.errors.get("api_port"), min=1, max=65535, inputmode="numeric") }}
+        </div>
+        <div class="col-6 col-sm-3">
+          {{ field("ssh_port", "Порт SSH", value=form.values.get("ssh_port", ""), type="number", required=True,
+                   error=form.errors.get("ssh_port"), min=1, max=65535, inputmode="numeric") }}
+        </div>
+      </div>
+      <p class="form-text mt-n2">Четыре порта одного сервера не должны совпадать.</p>
+
+      {{ field("ssh_user", "Пользователь SSH", autocapitalize="none", spellcheck=false, value=form.values.get("ssh_user", ""), required=True,
+               error=form.errors.get("ssh_user"), maxlength=32, autocomplete="off",
+               help="Под ним панель будет устанавливать telemt (на следующих этапах). Сейчас SSH не используется.") }}
+
+      {% if not editing %}
+      {{ select_field("layout", "Как установлен telemt", layout_options, value=form.values.get("layout", "managed"),
+                      error=form.errors.get("layout"), required=True,
+                      help="Для уже работающего сервера выберите второй вариант: панель его не переустанавливает.") }}
+
+      {{ field("api_auth", "Ключ API ноды (необязательно)", value="", type="password",
+               error=form.errors.get("api_auth"), maxlength=512, autocomplete="off",
+               help="Значение auth_header из telemt.toml. Хранится в зашифрованном виде и больше нигде не показывается; задать или заменить его можно позже в карточке сервера.") }}
+      {% endif %}
+
+      {{ textarea_field("notes", "Заметки", value=form.values.get("notes", ""),
+                        error=form.errors.get("notes"), rows=3, maxlength=2000) }}
+
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">{% if editing %}Сохранить{% else %}Добавить сервер{% endif %}</button>
+        <a class="btn cat-btn-quiet" href="{% if editing %}/servers/{{ node.id }}{% else %}/servers{% endif %}">Отмена</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

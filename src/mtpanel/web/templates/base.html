@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
+  <title>{% block title %}Панель{% endblock %} · Панель MTProto</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" media="(prefers-color-scheme: light)">
+  <link rel="icon" type="image/png" sizes="100x100" href="/static/favicon.png" media="(prefers-color-scheme: light)">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-dark-32.png" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" sizes="100x100" href="/static/favicon-dark.png" media="(prefers-color-scheme: dark)">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  {% block head %}{% endblock %}
+</head>
+<body hx-headers='{{ {"X-CSRF-Token": csrf_token}|tojson }}'>
+{% if show_env_banner %}
+  <div class="env-banner" role="status">Среда: {{ env|upper }}. Это не боевая панель.</div>
+{% endif %}
+<div class="{{ 'app-shell' if admin else 'app-bare' }}">
+  {% if admin %}
+  <header class="app-topbar">
+    <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse"
+            data-bs-target="#sidebar" aria-controls="sidebar" aria-expanded="false"
+            aria-label="Меню">☰ Меню</button>
+    <a class="app-brand" href="/">Панель MTProto</a>
+  </header>
+  <nav id="sidebar" class="app-sidebar collapse" aria-label="Основное меню">
+    <a class="app-brand d-none d-lg-block" href="/">Панель MTProto</a>
+    <ul class="nav flex-column app-nav">
+      {% for item in nav %}
+      <li class="nav-item">
+        <a class="nav-link{% if item.active %} active{% endif %}" href="{{ item.href }}"
+           {% if item.active %}aria-current="page"{% endif %}>
+          {% if item.icon %}<span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>{% endif %}
+          {{ item.label_ru }}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="app-sidebar-footer">
+      <div class="app-user" title="Вы вошли как">{{ admin.username }}</div>
+      <a class="small" href="/account/password">Сменить пароль</a>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-outline-secondary btn-sm w-100" type="submit">Выйти</button>
+      </form>
+      <form method="post" action="/logout/all"
+            data-confirm="Завершить все сессии, включая текущую?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-link btn-sm p-0 text-danger" type="submit">Выйти везде</button>
+      </form>
+    </div>
+  </nav>
+  {% endif %}
+  <main class="app-main">
+    <div id="flash-area" aria-live="polite">
+      {% for f in flashes %}
+      <div class="alert alert-{{ f.level }} alert-dismissible" role="alert">
+        {{ f.text }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Закрыть"></button>
+      </div>
+      {% endfor %}
+    </div>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<script src="/static/vendor/htmx.min.js" defer></script>
+<script src="/static/vendor/bootstrap.bundle.min.js" defer></script>
+<script src="/static/app.js" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

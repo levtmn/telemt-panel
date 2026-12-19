@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Задача №{{ job.id }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/provision.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/servers/{{ node.id }}/provision">← Сервер «{{ node.name }}»</a></nav>
+<h1 class="h4">{{ kind_label }} №{{ job.id }} <span class="badge text-bg-{{ tone }}">{{ status_label }}</span></h1>
+<dl class="cat-facts">
+  <dt>Создана</dt><dd>{{ job.created_at|dt_msk }}</dd>
+  <dt>Завершена</dt><dd>{{ job.finished_at|dt_msk }}</dd>
+  <dt>Последний шаг</dt><dd>{{ job.step or "—" }}</dd>
+  <dt>Попыток</dt><dd>{{ job.attempts }} из {{ job.max_attempts }}</dd>
+</dl>
+{% if error_text %}<p class="prov-error" role="status">{{ error_text }}</p>{% endif %}
+<h2 class="h6">Журнал</h2>
+{% if log %}
+<pre class="prov-log" id="prov-log-full">{{ log }}</pre>
+{% if log_truncated %}<p class="text-body-secondary small">Показан конец журнала.</p>{% endif %}
+{% else %}
+<p class="text-body-secondary">Журнал пуст.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,41 @@
+{#- Small pieces shared by the billing pages. Macros do not see the page context: pass what they need. -#}
+
+{#- Form-level errors (not tied to one field). -#}
+{% macro general_errors(messages) %}
+{% for message in messages %}
+<div class="alert alert-danger" role="alert">{{ message }}</div>
+{% endfor %}
+{% endmacro %}
+
+{#- A confirmation checkbox. `error` is a Russian message. -#}
+{% macro check(name, label, error=None, checked=False, help=None) %}
+<div class="form-check mb-3">
+  <input class="form-check-input{% if error %} is-invalid{% endif %}" type="checkbox" id="f-{{ name }}" name="{{ name }}" value="1"
+         {%- if checked %} checked{% endif %}
+         {%- if error %} aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
+  <label class="form-check-label" for="f-{{ name }}">{{ label }}</label>
+  {% if error %}<div class="invalid-feedback d-block" id="e-{{ name }}">{{ error }}</div>{% endif %}
+  {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{#- A <select> with an error line; `options` are (value, label) pairs. -#}
+{% macro pick(name, label, options, value, error=None, help=None, required=False) %}
+<div class="mb-3">
+  <label class="form-label" for="f-{{ name }}">{{ label }}{% if required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>
+  <select class="form-select{% if error %} is-invalid{% endif %}" id="f-{{ name }}" name="{{ name }}"
+          {%- if required %} required{% endif %}
+          {%- if error %} aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
+    {% for opt_value, opt_label in options %}
+    <option value="{{ opt_value }}"{% if opt_value|string == value|string %} selected{% endif %}>{{ opt_label }}</option>
+    {% endfor %}
+  </select>
+  {% if error %}<div class="invalid-feedback" id="e-{{ name }}">{{ error }}</div>{% endif %}
+  {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{#- A payment status badge: `tone` is a Bootstrap colour name chosen by the route. -#}
+{% macro status_pill(tone, text) -%}
+<span class="badge text-bg-{{ tone }}">{{ text }}</span>
+{%- endmacro %}

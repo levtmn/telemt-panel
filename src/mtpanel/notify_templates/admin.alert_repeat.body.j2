@@ -1,0 +1,7 @@
+{{ severity_mark }} Не устранено до сих пор (напоминание №{{ repeat_no }}): {{ title }}
+Длится: {{ duration_text }}
+{% for line in details_lines %}
+{{ line }}
+{% endfor %}
+Подтвердите тревогу в панели или в боте, чтобы остановить напоминания.
+{{ rule }} · {{ subject_key }} · №{{ alert_id }}

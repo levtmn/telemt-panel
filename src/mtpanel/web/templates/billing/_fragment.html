@@ -1,0 +1,65 @@
+{#- The "Платежи и сроки" block of the user card (route: web/routes/billing.py). Not a page: it is
+    swapped into the card by htmx and has no layout, flash area or navigation. -#}
+{% from "billing/_parts.html" import status_pill %}
+<div class="billing-fragment">
+  <div class="billing-facts">
+    <div>
+      <span class="billing-fact-label">Срок:</span>
+      <strong>{% if summary.expires_at %}действует до {{ expiry_text }}{% else %}без срока{% endif %}</strong>
+      {% if days_text and summary.expires_at %}<span class="text-body-secondary">({{ days_text }})</span>{% endif %}
+    </div>
+    <div>
+      <span class="billing-fact-label">Проведено платежей:</span><strong>{{ summary.verified_count }}</strong>
+      {% if last_paid_text %}<span class="text-body-secondary">(последний {{ last_paid_text }})</span>{% endif %}
+    </div>
+  </div>
+
+  <h3 class="h6">Последние платежи</h3>
+  {% if payments %}
+  <div class="table-responsive mb-3">
+    <table class="table table-sm mb-0 billing-table billing-stack">
+      <thead>
+        <tr><th scope="col">Дата</th><th scope="col" class="text-end">Сумма</th><th scope="col">Способ</th><th scope="col">Статус</th><th scope="col">Тариф</th></tr>
+      </thead>
+      <tbody>
+        {% for p in payments %}
+        <tr{% if p.status == "void" %} class="billing-voided"{% endif %}>
+          <td data-label="Дата" class="nowrap"><a href="/payments/{{ p.id }}">{{ p.date_text }}</a></td>
+          <td data-label="Сумма" class="text-end billing-amount">{{ p.amount_text }}</td>
+          <td data-label="Способ">{{ p.method_text }}</td>
+          <td data-label="Статус">{{ status_pill(p.status_tone, p.status_text) }}</td>
+          <td data-label="Тариф">{{ p.plan_name }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-body-secondary">Платежей пока нет.</p>
+  {% endif %}
+
+  <h3 class="h6">Последние продления и правки срока</h3>
+  {% if periods %}
+  <ul class="billing-period-list mb-3">
+    {% for item in periods %}
+    <li{% if item.rolled_back %} class="billing-rolled-back"{% endif %}>
+      <div>
+        <strong>{{ item.source_text }}</strong>{% if item.rolled_back %} <span class="badge text-bg-secondary">откачено</span>{% endif %}
+        <span class="text-body-secondary">· {{ item.when_text }}, {{ item.who }}</span>
+      </div>
+      <div>{{ item.prev_text }} → {{ item.new_text }}</div>
+      {% if item.plan_text %}<div class="small text-body-secondary">{{ item.plan_text }}</div>{% endif %}
+      {% if item.payment_id %}<div class="small"><a href="/payments/{{ item.payment_id }}">платёж №{{ item.payment_id }}</a></div>{% endif %}
+      {% if item.comment %}<div class="small text-body-secondary">{{ item.comment }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-body-secondary">Записей нет.</p>
+  {% endif %}
+
+  <p class="mb-0 small">
+    <a href="/payments?user={{ user_id }}">Все платежи пользователя</a>
+    · <a href="/users/{{ user_id }}/payments/new">Записать платёж без продления</a>
+  </p>
+</div>

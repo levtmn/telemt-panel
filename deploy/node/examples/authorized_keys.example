@@ -1,0 +1,2 @@
+# ~mtpanel/.ssh/authorized_keys  (root:root 0644; ~mtpanel/.ssh is root:root 0755)
+restrict,from="10.66.0.1",command="sudo -n /usr/local/sbin/mtpanel-node --ssh" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEKEYEXAMPLEKEYEXAMPLEKEYEXAMPLEKEY mtpanel@control

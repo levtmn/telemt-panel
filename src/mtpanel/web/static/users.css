@@ -1,0 +1,556 @@
+/* Styles of the Users screens (list, create form, user card).
+   Bootstrap's variables (--bs-*) carry the light and dark palettes, so nothing here hard-codes a
+   page colour. CSP is style-src 'self': no inline styles, only classes from this file. */
+
+/* A quiet button that keeps its contrast in both themes (Bootstrap's outline-secondary is too
+   dim on the dark background). */
+.users-btn-quiet {
+  --bs-btn-color: var(--bs-body-color);
+  --bs-btn-border-color: var(--bs-border-color);
+  --bs-btn-hover-color: var(--bs-body-color);
+  --bs-btn-hover-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-border-color: var(--bs-secondary-color);
+  --bs-btn-active-color: var(--bs-body-color);
+  --bs-btn-active-bg: var(--bs-tertiary-bg);
+  --bs-btn-active-border-color: var(--bs-secondary-color);
+}
+
+/* --- summary chips ------------------------------------------------------------------------- */
+.users-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.users-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--bs-border-color);
+  border-left-width: 4px;
+  border-radius: 0.5rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  text-decoration: none;
+  line-height: 1.3;
+}
+
+.users-chip:hover {
+  background: var(--bs-secondary-bg);
+}
+
+.users-chip.active {
+  background: var(--bs-primary-bg-subtle);
+  border-color: var(--bs-primary-border-subtle);
+  font-weight: 600;
+}
+
+.users-chip-primary { border-left-color: var(--bs-primary); }
+.users-chip-success { border-left-color: var(--bs-success); }
+.users-chip-secondary { border-left-color: var(--bs-secondary); }
+.users-chip-danger { border-left-color: var(--bs-danger); }
+.users-chip-warning { border-left-color: var(--bs-warning); }
+.users-chip-info { border-left-color: var(--bs-info); }
+
+.users-chip-count {
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.users-chip-label {
+  font-size: 0.9rem;
+  color: var(--bs-secondary-color);
+}
+
+/* --- filters -------------------------------------------------------------------------------- */
+.users-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.users-filter-search {
+  grid-column: 1 / -1;
+}
+
+/* tariff names are the longest option texts: that select gets two columns */
+.users-filter-wide {
+  grid-column: span 2;
+}
+
+/* A little less room on the right of the compact selects, so "Без удалённых" and the like are
+   not cut off next to the arrow */
+.users-filters .form-select-sm {
+  padding-right: 1.9rem;
+  background-position: right 0.5rem center;
+}
+
+.users-filter-actions {
+  /* sits next to the last select instead of taking a row of its own */
+  grid-column: span 2;
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 575.98px) {
+  .users-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .users-filter-wide-phone {
+    grid-column: span 2;
+  }
+
+  .users-filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- list table ----------------------------------------------------------------------------- */
+.users-table-wrap {
+  overflow-x: auto;
+}
+
+.users-table th {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.users-table th.users-th-devices {
+  white-space: normal;
+  min-width: 5.5rem;
+}
+
+.users-table th a {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--bs-secondary-color);
+  text-underline-offset: 0.25em;
+}
+
+.users-table th a:hover {
+  text-decoration: underline solid;
+}
+
+.users-sort-pair {
+  display: block;
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+
+.users-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+a.users-name:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 768px) {
+  .users-cell-name {
+    min-width: 11rem;
+  }
+
+  .users-cell-plan {
+    min-width: 9rem;
+  }
+}
+
+.users-login {
+  color: var(--bs-secondary-color);
+  overflow-wrap: anywhere;
+}
+
+.users-expiry-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.users-expiry {
+  font-weight: 600;
+}
+
+/* "expires today": orange, between the yellow "soon" and the red "expired" */
+.users-expiry-today {
+  background-color: #fd7e14;
+  color: #000000;
+}
+
+.users-row-deleted {
+  opacity: 0.7;
+}
+
+.users-empty {
+  text-align: center;
+  padding: 3rem 1rem;
+  color: var(--bs-secondary-color);
+}
+
+/* Below 1280 px (with the sidebar the table gets 700 px or less) the table would scroll sideways
+   inside its wrapper and hide columns, and on a phone every secondary row ("Создан", the empty
+   "Устройств сейчас") would make the cards twice as tall. The secondary columns (category, created,
+   devices) go away; the category stays visible under the login. Everything is on the card anyway,
+   and "Создан" can still be sorted through the "Сортировка" filter. */
+.users-category-inline {
+  display: none;
+}
+
+@media (max-width: 1279.98px) {
+  .users-table th.users-col-extra,
+  .users-table td.users-col-extra {
+    display: none;
+  }
+
+  .users-category-inline {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .users-devices-note {
+    display: none;
+  }
+}
+
+/* Phones: every row becomes a small card, the column titles come from data-label. */
+@media (max-width: 767.98px) {
+  .users-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .users-table,
+  .users-table tbody,
+  .users-table tr,
+  .users-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .users-table tr {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+    background: var(--bs-body-bg);
+  }
+
+  .users-table > :not(caption) > * > * {
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .users-table td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: right;
+  }
+
+  .users-table td::before {
+    content: attr(data-label);
+    flex: 0 0 38%;
+    text-align: left;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+  }
+
+  .users-table td .users-expiry-cell {
+    justify-content: flex-end;
+  }
+
+  .users-table td.users-cell-name {
+    display: block;
+    text-align: left;
+    padding-bottom: 0.45rem;
+    margin-bottom: 0.2rem;
+    border-bottom: 1px solid var(--bs-border-color);
+  }
+
+  .users-table td.users-cell-name::before {
+    content: none;
+  }
+
+  .users-table td.nowrap {
+    white-space: normal;
+  }
+}
+
+/* --- create form ---------------------------------------------------------------------------- */
+.users-form-card {
+  max-width: 40rem;
+}
+
+.users-observe {
+  margin-bottom: 1rem;
+}
+
+/* --- user card ------------------------------------------------------------------------------ */
+.users-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.users-head-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.users-head-status {
+  text-align: right;
+}
+
+.users-dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+
+.users-dl dt {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.users-dl dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.users-notes {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 575.98px) {
+  .users-dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .users-dl dt {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+  }
+}
+
+.users-no-data {
+  color: var(--bs-secondary-color);
+}
+
+/* actions: native <details> blocks */
+.users-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.users-action {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--bs-body-bg);
+}
+
+.users-action > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.1rem 0;
+}
+
+.users-action[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+/* links and QR codes */
+.users-links {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.users-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.users-link:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.users-link-qr {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.users-link-qr .qr-image {
+  display: block;
+  width: 16rem;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--bs-border-color);
+}
+
+.users-link-body {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.users-link-url {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color);
+}
+
+.users-history th,
+.users-audit th {
+  white-space: nowrap;
+}
+
+/* tables that sit directly in a card: keep the text off the card border */
+.users-history th:first-child,
+.users-history td:first-child,
+.users-audit th:first-child,
+.users-audit td:first-child {
+  padding-left: 1rem;
+}
+
+.users-history th:last-child,
+.users-history td:last-child,
+.users-audit th:last-child,
+.users-audit td:last-child {
+  padding-right: 1rem;
+}
+
+/* Phones: the history and audit tables become lists of small blocks (labels from data-label). */
+@media (max-width: 767.98px) {
+  .users-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .users-stack,
+  .users-stack tbody,
+  .users-stack tr,
+  .users-stack td {
+    display: block;
+    width: 100%;
+  }
+
+  .users-stack tr {
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--bs-border-color);
+  }
+
+  .users-stack tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .users-stack td,
+  .users-stack td:first-child,
+  .users-stack td:last-child {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.2rem 0;
+    border: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .users-stack td::before {
+    content: attr(data-label);
+    flex: 0 0 7rem;
+    text-align: left;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+  }
+
+  .users-stack > :not(caption) > * > * {
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .users-stack td.nowrap {
+    white-space: normal;
+  }
+}
+
+/* A long unbroken login in a flash message or an error banner must not run under the close button */
+.app-main .alert {
+  overflow-wrap: anywhere;
+}
+
+/* Jump links of the card: on a phone the links are far below the summary and the actions */
+.users-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1rem;
+  font-size: 0.95rem;
+}
+
+@media (min-width: 992px) {
+  .users-jump {
+    display: none;
+  }
+}
+
+.users-section {
+  scroll-margin-top: 3rem;
+}
+
+/* The off-screen textarea of the copy fallback (users.js): invisible, never scrolls the page */
+.users-copy-buffer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Telegram mark next to the login: a linked user (the title says the state). */
+.users-tg {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.25rem;
+  font-family: var(--bs-font-sans-serif);
+  font-size: 0.65rem;
+  line-height: 1.3;
+  color: var(--bs-secondary-color);
+  vertical-align: middle;
+}

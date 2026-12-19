@@ -1,0 +1,112 @@
+# telemt-panel configuration. Install as /etc/mtpanel/mtpanel.toml (owner root, mode 0644).
+#
+# This is a TEMPLATE: the two placeholders in angle brackets must be replaced (render.sh does it):
+#   PANEL_HOST  the admin DNS name (same as in the Caddyfile)
+#   EGRESS_IP   the owner's OpenVPN egress address (same as in the Caddyfile and nftables.conf)
+#
+# The file holds NON-SECRET values only and is read by several service users, hence mode 0644.
+# Secrets (bot tokens, SMTP password, node API headers, SSH keys) are AES-GCM encrypted in the
+# database with /etc/mtpanel/master.key. Every key below is validated by mtpanel.config.Settings;
+# unknown keys are rejected, so a typo stops the service at start instead of being ignored.
+
+# "prod" requires an https base_url and a non-empty allowed_admin_ips. Other values: staging, dev.
+env = "prod"
+
+# Public URL of the panel; Origin checks and cookie flags derive from it.
+base_url = "https://<PANEL_HOST>"
+
+[paths]
+# These must match deploy/control/tmpfiles.d/mtpanel.conf and the systemd units.
+state_dir = "/var/lib/mtpanel"
+run_dir = "/run/mtpanel"
+web_socket = "/run/mtpanel-web/web.sock"
+ingest_dir = "/var/lib/mtpanel-ingest"
+upload_dir = "/var/lib/mtpanel-upload"
+
+[access]
+# Who may reach the admin UI at all. The list lives only in this file, never in the database.
+# Anything outside it gets a 404. Prod accepts at most /24 networks and no default route.
+allowed_admin_ips = ["<EGRESS_IP>/32"]
+# Caddy overwrites X-Forwarded-For with the TCP peer, so exactly one value is expected.
+xff_values_expected = 1
+
+[net]
+# AmneziaWG hub network. On the hub every peer's AllowedIPs must be exactly its /32.
+awg_subnet = "10.66.0.0/24"
+# Further private subnets when nodes sit on their own tunnels (at most 16), e.g. ["10.99.3.0/24"].
+awg_subnets = []
+hub_awg_ip = "10.66.0.1"
+probe_awg_ip = "10.66.0.200"
+# Probe intake port (nftables.conf allows only the probe address on awg0).
+ingest_port = 8081
+
+[sessions]
+# Defaults from design 11.2 and 11.3 (seconds unless the name says otherwise).
+idle_timeout_s = 28800
+absolute_timeout_s = 259200
+min_password_len = 12
+ip_fail_limit = 5
+ip_fail_window_s = 900
+ip_block_s = 900
+account_fail_limit = 20
+account_fail_window_s = 3600
+account_block_s = 3600
+login_rate_per_min = 30
+
+[telegram]
+# One bot serves admins and users. The bot token is stored encrypted in the database (channels
+# screen), not here. Fake ids; replace them.
+# admin_user_ids: bootstrap list of the Telegram users that get the admin commands (private chat
+# only). The panel can override it (screen "Каналы уведомлений", or `mtpanel notify set-admins`);
+# the list stored in the panel wins while it exists.
+admin_user_ids = [123456789]
+admin_chat_id = 123456789
+# trial_url: https page of the web trial form. An unknown Telegram account that writes an e-mail
+# nobody owns is pointed to it (the bot itself never creates users). Optional.
+trial_url = "https://trial.example.com/new"
+
+[smtp]
+# Outgoing mail for admin and user notifications. The SMTP password is stored encrypted in the
+# database. Fake host and addresses; replace them.
+host = "smtp.example.com"
+port = 587
+starttls = true
+user = "panel@example.com"
+from_addr = "panel@example.com"
+# Optional: display name shown in From (1-64 characters; Cyrillic is fine) and one Reply-To address.
+from_name = "Панель"
+reply_to = "support@example.com"
+admin_to = ["admin@example.com"]
+
+[backup]
+# age PUBLIC keys that every backup is encrypted to (also used by hostconf.sh). Keep the private
+# key offline, together with master.key. The value below is a fake and does not work: replace it
+# with the output of `age-keygen` (line "Public key:").
+age_recipients = ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"]
+# GCS bucket for mtpanel-upload (role storage.objectCreator, versioning, retention lock).
+gcs_bucket = "example-mtpanel-backups"
+# Local retention: 14 days, 48 hourly backups.
+keep_local_days = 14
+hourly_keep = 48
+
+[trial]
+# Free trial access through the panel (T16): the website form and the bot share one flow. Off by
+# default; turn it on in the cutover night, after the old telemt-trial service is stopped, and
+# start the listener with `systemctl enable --now mtpanel-trial`. Details: docs/design/trial-api.md.
+enabled = false
+# The narrow listener (only POST /api/trial/request|verify): this host's tunnel address, port 7712.
+listen = "10.66.0.1:7712"
+# Who may call it: CIDRs matched against the TCP peer (the front's tunnel address). X-Forwarded-For
+# is ignored.
+allowed_sources = ["10.66.0.2/32"]
+length_hours = 24            # trial length, an exact instant (not 23:59 MSK)
+code_ttl_s = 900             # a code works 15 minutes
+code_attempts = 5            # wrong guesses per code
+resend_cooldown_s = 60       # a new code for the same address at the earliest after 60 s
+codes_per_email_hour = 3     # codes per address per hour
+codes_global_hour = 30       # codes per hour for everybody
+trials_per_day = 50          # new trials per rolling 24 hours for everybody
+delete_after_days = 7        # an unpaid trial user is deleted this many days after expiry, with the e-mail
+# One disposable-mailbox domain per line, "#" starts a comment. A missing file keeps the trial API from starting.
+disposable_domains_file = "/etc/mtpanel/disposable_domains.txt"
+plan_code = "trial"          # code of the system plan trial users get

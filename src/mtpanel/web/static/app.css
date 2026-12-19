@@ -1,0 +1,299 @@
+/* Project styles of the panel (clean, readable, dark-mode friendly, phone friendly).
+   Bootstrap 5.3 (vendor/bootstrap.min.css) supplies the components and the light/dark palettes;
+   theme.js sets data-bs-theme from prefers-color-scheme. This file only adds layout and a few
+   helpers, and keeps working without Bootstrap (it defines its own fallbacks via CSS variables).
+
+   CSP is style-src 'self': no inline style="" attributes anywhere; use the helper classes below
+   (.w-25 .w-50 .w-75 .w-100 are Bootstrap's) or add a class here. */
+
+:root {
+  --app-sidebar-width: 15rem;
+  --app-bg: #ffffff;
+  --app-fg: #1f2328;
+  --app-muted: #59636e;
+  --app-panel: #f6f8fa;
+  --app-border: #d1d9e0;
+  --app-accent: #0b5ed7;
+  --app-banner: #b45309;
+  --app-danger-text: #b42318;
+  --app-link: #0a58ca;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-bs-theme="light"]) {
+    --app-bg: #0d1117;
+    --app-fg: #e6edf3;
+    --app-muted: #9198a1;
+    --app-panel: #151b23;
+    --app-border: #3d444d;
+    --app-accent: #6ea8fe;
+    --app-danger-text: #ff8d87;
+    --app-link: #6ea8fe;
+  }
+}
+
+[data-bs-theme="dark"] {
+  --app-bg: #0d1117;
+  --app-fg: #e6edf3;
+  --app-muted: #9198a1;
+  --app-panel: #151b23;
+  --app-border: #3d444d;
+  --app-accent: #6ea8fe;
+  --app-danger-text: #ff8d87;
+  --app-link: #6ea8fe;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bs-body-bg, var(--app-bg));
+  color: var(--bs-body-color, var(--app-fg));
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--bs-link-color, var(--app-accent));
+}
+
+/* Text colours that reach WCAG AA (4.5:1) on the panel's backgrounds; Bootstrap's defaults are
+   2.8 to 4.3:1 on the sidebar and card backgrounds. */
+.text-danger {
+  color: var(--app-danger-text) !important;
+}
+
+.app-sidebar-footer a {
+  color: var(--app-link);
+}
+
+.app-sidebar-footer .btn-outline-secondary {
+  --bs-btn-color: var(--app-fg);
+  --bs-btn-border-color: var(--app-muted);
+  --bs-btn-hover-color: var(--app-bg);
+  --bs-btn-hover-bg: var(--app-fg);
+  --bs-btn-hover-border-color: var(--app-fg);
+  --bs-btn-active-color: var(--app-bg);
+  --bs-btn-active-bg: var(--app-fg);
+  --bs-btn-active-border-color: var(--app-fg);
+}
+
+.env-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1100;
+  padding: 0.25rem 0.75rem;
+  background: var(--app-banner);
+  color: #ffffff;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+/* Layout: sidebar + main on wide screens, stacked on phones. */
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--app-sidebar-width) minmax(0, 1fr);
+  grid-template-areas: "sidebar main";
+  min-height: 100vh;
+}
+
+.app-topbar {
+  display: none;
+  grid-area: topbar;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  background: var(--bs-tertiary-bg, var(--app-panel));
+  border-bottom: 1px solid var(--bs-border-color, var(--app-border));
+}
+
+.app-brand {
+  font-weight: 600;
+  text-decoration: none;
+  color: inherit;
+}
+
+.app-sidebar {
+  grid-area: sidebar;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--bs-tertiary-bg, var(--app-panel));
+  border-right: 1px solid var(--bs-border-color, var(--app-border));
+}
+
+.app-nav .nav-link {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.375rem;
+  color: inherit;
+}
+
+.app-nav .nav-link:hover {
+  background: var(--bs-secondary-bg, var(--app-border));
+}
+
+.app-nav .nav-link.active {
+  background: var(--bs-primary-bg-subtle, var(--app-border));
+  font-weight: 600;
+}
+
+.nav-icon {
+  display: inline-block;
+  width: 1.25rem;
+  text-align: center;
+}
+
+.app-sidebar-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--bs-border-color, var(--app-border));
+}
+
+.app-user {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.app-main {
+  grid-area: main;
+  min-width: 0;
+  padding: 1.25rem 1.5rem 3rem;
+}
+
+.app-bare {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.app-bare .app-main {
+  width: 100%;
+  max-width: 26rem;
+  padding: 0;
+}
+
+.login-card,
+.status-card,
+.form-card {
+  width: 100%;
+}
+
+.form-card {
+  max-width: 32rem;
+}
+
+/* Phones and narrow windows: the sidebar becomes a collapsible block under the top bar. */
+@media (max-width: 991.98px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "topbar"
+      "sidebar"
+      "main";
+    min-height: 0;
+  }
+
+  .app-topbar {
+    display: flex;
+  }
+
+  .app-sidebar {
+    position: static;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--bs-border-color, var(--app-border));
+  }
+
+  .app-main {
+    padding: 1rem 1rem 2.5rem;
+  }
+}
+
+/* Wide screens: the sidebar is always open (Bootstrap's .collapse would hide it). */
+@media (min-width: 992px) {
+  .app-sidebar.collapse {
+    display: flex;
+  }
+}
+
+/* Helpers for pages. */
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.9em;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.break-all {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.table-responsive {
+  -webkit-overflow-scrolling: touch;
+}
+
+.table td,
+.table th {
+  vertical-align: middle;
+}
+
+.stat-card .stat-value {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.qr-image {
+  width: 12rem;
+  height: 12rem;
+  image-rendering: pixelated;
+  background: #ffffff;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+}
+
+.progress-w-0 { width: 0; }
+.progress-w-10 { width: 10%; }
+.progress-w-20 { width: 20%; }
+.progress-w-30 { width: 30%; }
+.progress-w-40 { width: 40%; }
+.progress-w-50 { width: 50%; }
+.progress-w-60 { width: 60%; }
+.progress-w-70 { width: 70%; }
+.progress-w-80 { width: 80%; }
+.progress-w-90 { width: 90%; }
+.progress-w-100 { width: 100%; }
+
+@media print {
+  .app-sidebar,
+  .app-topbar,
+  .env-banner {
+    display: none;
+  }
+
+  .app-shell {
+    display: block;
+  }
+}

@@ -1,0 +1,36 @@
+{#- Pieces of the Notifications screen. Macros do not see the page context: everything is passed in. -#}
+
+{#- The recipient of the message: a user link when the user still exists. -#}
+{% macro who(row) -%}
+{%- if row.user_id -%}
+<div class="ntf-who"><a href="/users/{{ row.user_id }}">{{ row.user_name }}</a> <span class="ops-muted ops-small mono">{{ row.user_username }}</span></div>
+{%- else -%}—{%- endif -%}
+{%- endmacro %}
+
+{% macro status(v) -%}
+<span class="badge text-bg-{{ v.status_tone }}">{{ v.status_label }}</span>
+{%- if v.row.manually_checked %} <span class="badge ops-badge-outline">проверено вручную</span>{% endif -%}
+{%- endmacro %}
+
+{#- One action button: its own form (POST + CSRF + the status the admin saw + where to return). -#}
+{% macro action_form(v, action, label, confirm, csrf_token, next_target) %}
+<form method="post" action="/notifications/{{ v.row.id }}/{{ action }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ next_target }}">
+  <input type="hidden" name="seen" value="{{ v.row.status }}">
+  <button class="btn btn-sm {{ 'btn-primary' if action == 'retry' else 'btn-outline-secondary ops-btn-quiet' }}" type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% macro actions(v, labels, confirms, csrf_token, next_target) %}
+{% if v.actions %}
+<div class="ops-actions">
+  {% for a in v.actions %}
+  {{ action_form(v, a.value, labels[a], confirms[a], csrf_token, next_target) }}
+  {% endfor %}
+</div>
+{% endif %}
+{% if v.row.blocked_reason %}
+<p class="ops-small ops-muted mb-0 mt-1">{{ v.row.blocked_reason }}</p>
+{% endif %}
+{% endmacro %}

@@ -1,0 +1,308 @@
+{#- Small pieces shared by the Servers pages. Macros do not see the page context. -#}
+{% from "_macros.html" import csrf_input %}
+
+{% macro observe_banner(text) %}
+{% if text %}<div class="alert alert-warning cat-banner" role="note">{{ text }}</div>{% endif %}
+{% endmacro %}
+
+{% macro node_status_badge(status) -%}
+{%- set pair = {
+  "new": ("info", "Новый"),
+  "provisioning": ("info", "Установка"),
+  "active": ("success", "Работает"),
+  "paused": ("secondary", "На паузе"),
+  "error": ("danger", "Ошибка"),
+  "removed": ("dark", "Выведена из эксплуатации"),
+}.get(status) -%}
+<span class="badge text-bg-{{ pair[0] if pair else 'secondary' }}">{{ pair[1] if pair else status }}</span>
+{%- endmacro %}
+
+{#- ---- retire / restore (panel only): typed-name confirmation, like other destructive actions ---- -#}
+{% macro retire_section(node, csrf_token) %}
+<section class="card mb-4 border-danger-subtle" aria-labelledby="retire-title" id="retire">
+  <div class="card-header"><h2 class="h6 mb-0" id="retire-title">Вывод из эксплуатации</h2></div>
+  <div class="card-body">
+    <p class="text-body-secondary small">Сервер исчезнет из списков панели, имя и адрес AWG освободятся. Меняется только панель: на самом сервере ничего не останавливается и не меняется. Нужно, чтобы у сервера не осталось действующих точек входа и незавершённых задач. Вернуть сервер можно кнопкой «Вернуть в панель».</p>
+    <form method="post" action="/servers/{{ node.id }}/retire">
+      {{ csrf_input(csrf_token) }}
+      <label class="form-label small" for="f-retire-confirm">Для подтверждения введите имя сервера: <span class="mono break-all">{{ node.name }}</span></label>
+      <input class="form-control mb-2" id="f-retire-confirm" name="confirm_name" type="text" autocomplete="off" maxlength="64" required>
+      <button class="btn btn-outline-danger" type="submit" data-confirm="Вывести сервер из эксплуатации? Изменится только панель.">Вывести из эксплуатации</button>
+    </form>
+  </div>
+</section>
+{% endmacro %}
+
+{% macro restore_section(node, csrf_token) %}
+<section class="card mb-4" aria-labelledby="restore-title" id="restore">
+  <div class="card-header"><h2 class="h6 mb-0" id="restore-title">Вернуть в панель</h2></div>
+  <div class="card-body">
+    <p class="text-body-secondary small">Сервер вернётся в список на паузе: панель его не опрашивает. Затем возобновите опрос. Прежние точки входа не восстанавливаются. Вернуть нельзя, пока другой сервер занимает то же имя или адрес AWG.</p>
+    <form method="post" action="/servers/{{ node.id }}/restore">
+      {{ csrf_input(csrf_token) }}
+      <button class="btn btn-primary" type="submit">Вернуть в панель</button>
+    </form>
+  </div>
+</section>
+{% endmacro %}
+
+{% macro mode_badge(mode) -%}
+{%- if mode == "managed" -%}
+<span class="badge text-bg-primary">Управление</span>
+{%- else -%}
+<span class="badge text-bg-info">Наблюдение</span>
+{%- endif -%}
+{%- endmacro %}
+
+{#- One line that says what the mode means. -#}
+{% macro mode_note(mode) -%}
+{%- if mode == "managed" -%}
+Управление: панель сама приводит сервер к нужному состоянию.
+{%- else -%}
+Наблюдение: панель только читает состояние сервера и ничего на него не записывает.
+{%- endif -%}
+{%- endmacro %}
+
+{% macro yes_no(flag) -%}
+{%- if flag -%}<span class="badge text-bg-success">да</span>{%- else -%}<span class="badge text-bg-secondary">нет</span>{%- endif -%}
+{%- endmacro %}
+
+{#- The "Наблюдение" section of the card (milestone M2): the state in words and the buttons that make
+    sense for it. `t` is a node_lifecycle.Transitions; the CSRF token is passed in (macros do not see
+    the page context). Plain POST forms, no JS needed. -#}
+{% macro lifecycle(node, t, csrf_token) %}
+<section class="card mb-4" aria-labelledby="observing-title" id="observing">
+  <div class="card-header"><h2 class="h6 mb-0" id="observing-title">Наблюдение</h2></div>
+  <div class="card-body">
+    <p class="mb-2">Сейчас: <span class="badge text-bg-{{ t.tone }}" id="observing-state">{{ t.label }}</span></p>
+    {% if t.hint %}<p class="text-body-secondary small mb-3">{{ t.hint }}</p>{% endif %}
+    {% if t.can_start or t.can_pause or t.can_resume %}
+    <div class="d-flex flex-wrap gap-2 mb-3">
+      {% if t.can_start %}
+      <form method="post" action="/servers/{{ node.id }}/observe/start">
+        {{ csrf_input(csrf_token) }}
+        <button class="btn btn-primary" type="submit">Начать наблюдение</button>
+      </form>
+      {% endif %}
+      {% if t.can_pause %}
+      <form method="post" action="/servers/{{ node.id }}/observe/pause">
+        {{ csrf_input(csrf_token) }}
+        <button class="btn cat-btn-quiet" type="submit" data-confirm="Приостановить опрос сервера? Панель перестанет его опрашивать и слать по нему оповещения.">Приостановить опрос</button>
+      </form>
+      {% endif %}
+      {% if t.can_resume %}
+      <form method="post" action="/servers/{{ node.id }}/observe/resume">
+        {{ csrf_input(csrf_token) }}
+        <button class="btn btn-primary" type="submit">Возобновить опрос</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+    <p class="text-body-secondary small mb-0">Наблюдение только читает данные с сервера: оно не создаёт, не меняет и не удаляет пользователей и ничего не записывает на ноду.</p>
+  </div>
+</section>
+{% endmacro %}
+
+{#- ---- the mode section of the card (milestone M3): current mode and the way to change it ------- -#}
+{% macro mode_section(node, csrf_token) %}
+<section class="card mb-4" aria-labelledby="mode-title" id="mode">
+  <div class="card-header"><h2 class="h6 mb-0" id="mode-title">Режим работы</h2></div>
+  <div class="card-body">
+    <p class="mb-2">Сейчас: {{ mode_badge(node.mode) }}</p>
+    {% if node.mode == 'managed' %}
+    <p class="text-body-secondary small">Панель сама приводит пользователей на сервере к тому, что записано в панели.</p>
+    <form method="post" action="/reconcile/nodes/{{ node.id }}/observe" data-confirm="Вернуть сервер в наблюдение? Панель перестанет отправлять на него изменения.">
+      {{ csrf_input(csrf_token) }}
+      <button class="btn cat-btn-quiet" type="submit">Вернуть в наблюдение</button>
+    </form>
+    {% else %}
+    <p class="text-body-secondary small">Сервер наблюдается: панель ничего на него не отправляет, только сравнивает.</p>
+    <a class="btn btn-primary" href="/reconcile#node-{{ node.id }}">Перевести в управление</a>
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}
+
+{#- Form-level errors (not tied to one field). -#}
+{% macro general_errors(messages) %}
+{% for message in messages %}
+<div class="alert alert-danger" role="alert">{{ message }}</div>
+{% endfor %}
+{% endmacro %}
+
+{#- ---- health, availability and observation of the server card (milestone M2) ---------------- -#}
+
+{#- The poller's view of the node. `h` is a NodeHealthView; `worker_alive` is the worker heartbeat. -#}
+{% macro health(h, worker_alive) %}
+<section class="card ops-panel mb-4" aria-labelledby="health-title" id="health">
+  <div class="card-header">
+    <h2 id="health-title">Состояние</h2>
+    {% if h.fast_at is not none %}<span class="ops-age">последний опрос {{ h.fast_age }}</span>{% endif %}
+  </div>
+  <div class="card-body">
+    {% if not worker_alive %}
+    <div class="alert alert-danger" role="alert" id="worker-banner">
+      <strong>Воркер не отвечает: данные могут быть устаревшими.</strong>
+      Числа ниже показаны по последнему опросу.
+    </div>
+    {% endif %}
+    {% if h.polling_note %}<p class="ops-note-warn mb-3">{{ h.polling_note }}</p>{% endif %}
+    {% if h.never_polled %}
+    <div class="ops-empty">Нет данных: воркер ещё ни разу не опрашивал этот сервер.</div>
+    {% endif %}
+    <dl class="ops-facts ops-facts-wide">
+      <dt>Статус</dt>
+      <dd><span class="badge text-bg-{{ h.status_tone }}">{{ h.status_label }}</span> {% if h.maintenance %}<span class="badge text-bg-info">обслуживание</span>{% endif %}</dd>
+      <dt>Режим</dt>
+      <dd>{{ h.mode_label }}</dd>
+      <dt>Версия telemt</dt>
+      <dd>{% if h.version %}<span class="mono">{{ h.version }}</span>{% else %}—{% endif %}</dd>
+      <dt>Работает без перезапуска</dt>
+      <dd>{% if h.uptime %}{{ h.uptime }}{% else %}—{% endif %}</dd>
+      <dt>Расхождение часов</dt>
+      <dd>
+        {% if h.skew_text %}
+        <span{% if h.skew_tone %} class="ops-tone-{{ h.skew_tone }}"{% endif %}>{{ h.skew_text }}</span>
+        {% if h.skew_tone %}<span class="ops-small ops-tone-{{ h.skew_tone }}">больше допустимого (10 с)</span>{% endif %}
+        {% else %}—{% endif %}
+      </dd>
+      <dt>Быстрый опрос</dt>
+      <dd>
+        {% if h.fast_at is not none %}
+        <span{% if h.fast_tone %} class="ops-tone-{{ h.fast_tone }}"{% endif %}>{{ h.fast_age }}</span>
+        <span class="ops-small ops-muted">({{ h.fast_at|dt_msk }})</span>
+        {% else %}—{% endif %}
+      </dd>
+      <dt>Полный опрос</dt>
+      <dd>
+        {% if h.full_at is not none %}{{ h.full_age }} <span class="ops-small ops-muted">({{ h.full_at|dt_msk }})</span>{% else %}—{% endif %}
+      </dd>
+      <dt>Сбоев подряд</dt>
+      <dd><span{% if h.streak_tone %} class="ops-tone-{{ h.streak_tone }}"{% endif %}>{{ h.streak }}</span></dd>
+      <dt>Последняя ошибка</dt>
+      <dd>{% if h.error_label %}{{ h.error_label }} <span class="mono ops-small ops-muted">{{ h.error_code }}</span>{% else %}нет{% endif %}</dd>
+      <dt>Онлайн сейчас</dt>
+      <dd>
+        {% if h.online_users is not none %}{{ h.online_users }} {{ h.online_users|plural("пользователь", "пользователя", "пользователей") }} · {{ h.online_ips }} IP{% else %}— <span class="ops-small ops-muted">нет свежих данных</span>{% endif %}
+      </dd>
+    </dl>
+  </div>
+</section>
+{% endmacro %}
+
+{#- A bar whose width is an SVG attribute (no inline style): `value` is 0..100. -#}
+{% macro bar(value, tone, label) %}
+<svg class="ops-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{ label }}" focusable="false">
+  <rect class="ops-bar-bg" x="0" y="0" width="100" height="10"/>
+  <rect class="ops-bar-{{ tone }}" x="0" y="0" width="{{ value }}" height="10"/>
+</svg>
+{% endmacro %}
+
+{% macro availability_table(av) %}
+<section class="card ops-panel mb-4" aria-labelledby="availability-title" id="availability">
+  <div class="card-header">
+    <h2 id="availability-title">Доступность за {{ av.days }} дней</h2>
+    {% if av.rows %}<span class="ops-age">всего {{ av.total }}</span>{% endif %}
+  </div>
+  <div class="card-body">
+    {% if av.rows %}
+    <div class="ops-table-wrap">
+      <table class="table ops-table">
+        <thead>
+          <tr>
+            <th scope="col">День</th>
+            <th scope="col">Доступность</th>
+            <th scope="col" class="ops-num">Опросы (удачно / сбой)</th>
+            <th scope="col" class="ops-num">Перезапуски</th>
+            <th scope="col" class="ops-num">Макс. онлайн</th>
+            <th scope="col" class="ops-num">Макс. IP</th>
+            <th scope="col" class="ops-num">Макс. соединений</th>
+            <th scope="col">Трафик</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in av.rows %}
+          <tr{% if d.today %} class="ops-row-today"{% elif not d.has_data %} class="ops-row-quiet"{% endif %}>
+            <td class="ops-cell-title" data-label="День">{{ d.label }}{% if d.today %} <span class="ops-small ops-muted">(сегодня)</span>{% endif %}</td>
+            {% if d.has_data %}
+            <td data-label="Доступность">
+              <span class="ops-bar-cell">{{ bar(d.avail_width, d.avail_tone, "Доступность " ~ d.availability) }}<span class="ops-num">{{ d.availability }}</span></span>
+            </td>
+            <td data-label="Опросы" class="ops-num">{{ d.polls }}</td>
+            <td data-label="Перезапуски" class="ops-num">{{ d.restarts }}</td>
+            <td data-label="Макс. онлайн" class="ops-num">{{ d.max_users }}</td>
+            <td data-label="Макс. IP" class="ops-num">{{ d.max_ips }}</td>
+            <td data-label="Макс. соединений" class="ops-num">{{ d.max_connections }}</td>
+            <td data-label="Трафик">
+              <span class="ops-bar-cell">{{ bar(d.traffic_width, "neutral", "Трафик " ~ d.traffic) }}<span class="ops-num">{{ d.traffic }}</span></span>
+            </td>
+            {% else %}
+            <td data-label="Доступность" class="ops-muted">нет данных</td>
+            <td data-label="Опросы" class="ops-num">—</td>
+            <td data-label="Перезапуски" class="ops-num">—</td>
+            <td data-label="Макс. онлайн" class="ops-num">—</td>
+            <td data-label="Макс. IP" class="ops-num">—</td>
+            <td data-label="Макс. соединений" class="ops-num">—</td>
+            <td data-label="Трафик" class="ops-muted">—</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="ops-note">
+      Опросов за период: {{ av.polls_ok }} удачных, {{ av.polls_failed }} со сбоем; перезапусков: {{ av.restarts }};
+      трафик: {{ av.traffic }}. Сегодняшний день ещё не закончен. Доступность округляется вниз, поэтому «100 %» значит ни одного
+      сбоя. Числа во время сбоя опроса — нижняя граница.
+    </p>
+    {% else %}
+    <div class="ops-empty">Нет данных за последние {{ av.days }} дней: воркер ещё не записал ни одного дня по этому серверу.</div>
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}
+
+{#- The latest observe-mode classification of the node. `r` is a NodeReport. -#}
+{% macro observe(r) %}
+<section class="card ops-panel mb-4" aria-labelledby="observe-title" id="observe">
+  <div class="card-header">
+    <h2 id="observe-title">Наблюдение: расхождения с панелью</h2>
+    <a class="small" href="/observe">Отчёт по всем серверам</a>
+  </div>
+  <div class="card-body">
+    <div class="ops-verdict ops-verdict-{{ r.verdict_tone }} mb-3" role="status">{{ r.verdict }}</div>
+    {% if r.has_summary %}
+    <p class="ops-note mt-0 mb-2">Сводка от {{ r.summary_at|dt_msk }}, {{ r.summary_age }}.{% if r.stale %} Она устарела.{% endif %}</p>
+    <div class="ops-table-wrap">
+      <table class="table ops-table" aria-label="Расхождения сервера">
+        <thead>
+          <tr>
+            <th scope="col">Класс</th>
+            <th scope="col">Тип</th>
+            <th scope="col" class="ops-num">Число</th>
+            <th scope="col">Пользователи</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in r.rows %}
+          <tr{% if not row.count %} class="ops-row-quiet"{% endif %}>
+            <td class="ops-cell-title ops-wrap" data-label="Класс">{{ row.label }}</td>
+            <td data-label="Тип">{% if row.expected %}<span class="badge text-bg-info">ожидаемое</span>{% else %}<span class="badge text-bg-{{ 'danger' if row.count else 'secondary' }}">неожиданное</span>{% endif %}</td>
+            <td data-label="Число" class="ops-num">{{ row.count }}</td>
+            <td data-label="Пользователи" class="ops-cell-text">
+              {% if row.samples %}
+              <ul class="ops-names">{% for name in row.samples %}<li class="mono">{{ name }}</li>{% endfor %}</ul>
+              {% if row.more %}<div class="ops-small ops-muted mt-1">и ещё {{ row.more }}</div>{% endif %}
+              {% else %}<span class="ops-muted">—</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="ops-empty">{% if r.damaged %}Сводка повреждена и не может быть показана.{% else %}Сводки ещё нет: воркер пишет её после первого полного опроса.{% endif %}</div>
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}

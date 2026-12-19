@@ -1,0 +1,56 @@
+# telemt-panel hourly backup (design 1.2, 13.1): VACUUM INTO -> tar -> zstd -> age(pub).
+#
+# - Oneshot, so Restart= is not set: systemd refuses Restart=always for Type=oneshot. The timer
+#   is the retry; OnFailure= raises the alarm.
+# - Does not get master.key: the backup only needs the public age recipients from the config.
+# - OnSuccess= hands the new *.age files to mtpanel-upload (the only uid with metadata access).
+
+[Unit]
+Description=telemt-panel encrypted backup
+Documentation=https://github.com/levtmn/telemt-panel
+StartLimitIntervalSec=0
+OnSuccess=mtpanel-upload.service
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Service]
+Type=oneshot
+User=mtpanel
+Group=mtpanel
+WorkingDirectory=/opt/mtpanel/current
+Environment=MTPANEL_CONFIG=/etc/mtpanel/mtpanel.toml
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/mtpanel/current/.venv/bin/python -m mtpanel.cli backup create
+ReadWritePaths=/var/lib/mtpanel
+# Only web and worker may hold the master key (design 1.2, 11.5). The file is root:0400, which
+# a root unit could still read, so it is hidden from every other unit at the mount level too.
+InaccessiblePaths=-/etc/mtpanel/master.key
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=400M
+
+# Shared hardening list (design 1.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0027
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+
+# Extra hardening that is compatible with every mtpanel unit
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

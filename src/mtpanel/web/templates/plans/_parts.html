@@ -1,0 +1,53 @@
+{#- Small pieces shared by the Plans pages. Macros do not see the page context: pass what they need. -#}
+
+{% macro kind_badge(kind) -%}
+{%- if kind == "paid" -%}
+<span class="badge text-bg-primary">Платный</span>
+{%- elif kind == "free" -%}
+<span class="badge text-bg-success">Бесплатный</span>
+{%- elif kind == "trial" -%}
+<span class="badge text-bg-info">Пробный</span>
+{%- else -%}
+<span class="badge text-bg-secondary">{{ kind }}</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro active_badge(is_active) -%}
+{%- if is_active -%}
+<span class="badge text-bg-success">Активен</span>
+{%- else -%}
+<span class="badge text-bg-secondary">Отключён</span>
+{%- endif -%}
+{%- endmacro %}
+
+{#- "без лимита" for NULL, otherwise "2 устройства". The limit never blocks connections. -#}
+{% macro devices_text(devices) -%}
+{%- if devices is none -%}без лимита{%- else -%}{{ devices|count_ru("устройство", "устройства", "устройств") }}{%- endif -%}
+{%- endmacro %}
+
+{#- "1 месяц" / "3 дня" / "без срока" (a plan without a period adds nothing on renewal). -#}
+{% macro period_text(unit, count) -%}
+{%- if unit == "month" and count is not none -%}{{ count|count_ru("месяц", "месяца", "месяцев") }}
+{%- elif unit == "day" and count is not none -%}{{ count|count_ru("день", "дня", "дней") }}
+{%- else -%}без срока{%- endif -%}
+{%- endmacro %}
+
+{% macro price_text(price_minor, currency, kind) -%}
+{%- if price_minor == 0 and kind != "paid" -%}бесплатно{%- else -%}{{ price_minor|money(currency) }}{%- endif -%}
+{%- endmacro %}
+
+{#- Form-level errors (not tied to one field). -#}
+{% macro general_errors(messages) %}
+{% for message in messages %}
+<div class="alert alert-danger" role="alert">{{ message }}</div>
+{% endfor %}
+{% endmacro %}
+
+{#- A confirmation checkbox. `error` is a Russian message; the server always checks the box itself. -#}
+{% macro confirm_checkbox(name, label, error=None) %}
+<div class="form-check mb-3">
+  <input class="form-check-input{% if error %} is-invalid{% endif %}" type="checkbox" id="f-{{ name }}" name="{{ name }}" value="1"{% if error %} aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
+  <label class="form-check-label" for="f-{{ name }}">{{ label }}</label>
+  {% if error %}<div class="invalid-feedback" id="e-{{ name }}">{{ error }}</div>{% endif %}
+</div>
+{% endmacro %}

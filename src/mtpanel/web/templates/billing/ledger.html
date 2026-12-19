@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pagination %}
+{% from "billing/_parts.html" import status_pill %}
+{% block title %}Платежи{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/users.css">
+<link rel="stylesheet" href="/static/billing.css">
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Платежи</h1>
+
+{% if note %}<div class="alert alert-warning" role="status">{{ note }}</div>{% endif %}
+
+<section class="card mb-3" aria-labelledby="h-filters">
+  <div class="card-header" id="h-filters">Фильтры</div>
+  <div class="card-body">
+    <form method="get" action="/payments">
+      {% if query.user_id %}<input type="hidden" name="user" value="{{ query.user_id }}">{% endif %}
+      <div class="billing-filters">
+        <div>
+          <label class="form-label small mb-1" for="flt-from">С даты</label>
+          <input class="form-control form-control-sm" type="date" id="flt-from" name="from"
+                 value="{{ query.paid_from.isoformat() if query.paid_from else '' }}" min="2000-01-01" max="2100-12-31">
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="flt-to">По дату</label>
+          <input class="form-control form-control-sm" type="date" id="flt-to" name="to"
+                 value="{{ query.paid_to.isoformat() if query.paid_to else '' }}" min="2000-01-01" max="2100-12-31">
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="flt-status">Статус</label>
+          <select class="form-select form-select-sm" id="flt-status" name="status">
+            {% for value, label in status_options %}<option value="{{ value }}"{% if value == query.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="flt-method">Способ</label>
+          <select class="form-select form-select-sm" id="flt-method" name="method">
+            {% for value, label in method_options %}<option value="{{ value }}"{% if value == query.method %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label small mb-1" for="flt-source">Источник</label>
+          <select class="form-select form-select-sm" id="flt-source" name="source">
+            {% for value, label in source_options %}<option value="{{ value }}"{% if value == query.source %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="billing-filter-search">
+          <label class="form-label small mb-1" for="flt-q">Пользователь (имя или логин)</label>
+          <input class="form-control form-control-sm" type="search" id="flt-q" name="q" value="{{ query.q }}" maxlength="100" autocomplete="off">
+        </div>
+        <div class="billing-filter-actions">
+          <button class="btn btn-primary btn-sm" type="submit">Показать</button>
+          {% if query.filtered %}<a class="btn btn-sm users-btn-quiet" href="{{ reset_href }}">Сбросить</a>{% endif %}
+        </div>
+      </div>
+    </form>
+    <p class="billing-quick mt-3 mb-0">
+      <span class="text-body-secondary">Период:</span>
+      {% for label, href in quick_periods %}<a href="{{ href }}">{{ label }}</a>{% endfor %}
+    </p>
+    {% if query.user_id %}
+    <p class="mt-2 mb-0">
+      Только платежи пользователя: <strong>{{ user_label }}</strong>
+      · <a href="{{ clear_user_href }}">показать всех</a>
+    </p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card mb-3" aria-labelledby="h-list">
+  <div class="card-header d-flex flex-wrap justify-content-between gap-2" id="h-list">
+    <span>Журнал платежей</span>
+    <span class="text-body-secondary small">
+      {% if total %}{{ first }}–{{ last }} из {{ total }}{% else %}ничего не найдено{% endif %}
+    </span>
+  </div>
+  {% if items %}
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 billing-table billing-stack">
+      <thead>
+        <tr>
+          <th scope="col">Дата</th><th scope="col">Пользователь</th><th scope="col" class="text-end">Сумма</th>
+          <th scope="col">Способ</th><th scope="col">Источник</th><th scope="col">Статус</th>
+          <th scope="col">Тариф</th><th scope="col">Заметка</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in items %}
+        <tr{% if p.status == "void" %} class="billing-voided"{% endif %}>
+          <td data-label="Дата" class="nowrap"><a href="/payments/{{ p.id }}">{{ p.date_text }}</a></td>
+          <td data-label="Пользователь">
+            <div>
+              {% if p.user_deleted %}<span class="billing-user">{{ p.display_name }}</span> <span class="badge text-bg-dark">удалён</span>
+              {% else %}<a class="billing-user" href="/users/{{ p.user_id }}">{{ p.display_name }}</a>{% endif %}
+              <div class="billing-login mono small">{{ p.username }}</div>
+            </div>
+          </td>
+          <td data-label="Сумма" class="text-end billing-amount">{{ p.amount_text }}</td>
+          <td data-label="Способ">{{ p.method_text }}</td>
+          <td data-label="Источник">{{ p.source_text }}</td>
+          <td data-label="Статус">{{ status_pill(p.status_tone, p.status_text) }}</td>
+          <td data-label="Тариф">{{ p.plan_name }}</td>
+          <td data-label="Заметка" class="billing-note">{{ p.payer_note or p.comment or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="billing-empty">
+    {% if query.filtered %}По этим условиям платежей нет. <a href="{{ reset_href }}">Сбросить фильтры</a>.{% else %}Платежей пока нет. Они появятся здесь после первого продления.{% endif %}
+  </div>
+  {% endif %}
+</section>
+{{ pagination(request, page, pages) }}
+{% endblock %}

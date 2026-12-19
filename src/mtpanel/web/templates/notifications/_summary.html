@@ -1,0 +1,38 @@
+{#- The summary strip. Embedded in the page and returned alone by GET /notifications/summary (htmx
+    replaces this whole element every 30 s), so it needs nothing but `summary`: no request, no CSRF
+    token, no flash messages. -#}
+<div id="ntf-summary" class="ops-live" data-ops-live
+     hx-get="/notifications/summary" hx-trigger="every 30s, ops:refresh" hx-swap="outerHTML">
+  {% if not summary.worker_alive %}
+  <div class="alert alert-danger ops-banner" role="alert" id="worker-banner">
+    <strong>Воркер не отвечает: сообщения не отправляются.</strong>
+    Очередь копится, пока воркер не заработает.
+  </div>
+  {% endif %}
+  {% if summary.telegram_outage %}
+  <div class="alert alert-warning ops-banner" role="alert" id="telegram-outage">
+    <strong>Telegram недоступен больше 10 минут.</strong>
+    Сообщения администратору дублируются на e-mail, если он настроен.
+  </div>
+  {% endif %}
+  <div class="alert alert-warning ops-banner" role="status" data-ops-error hidden>
+    Не удалось обновить сводку. Показаны данные предыдущего обновления; следующая попытка через 30 секунд.
+  </div>
+  <h2 class="visually-hidden">Сводка за 24 часа</h2>
+  <ul class="ntf-strip" aria-label="Сообщения за последние 24 часа по статусам">
+    {% for status, label, tone, count in summary.counts %}
+    <li>
+      <a class="ntf-tile ntf-tile-link" href="/notifications?status={{ status }}">
+        <span class="ntf-count{% if count and status == 'failed' %} ntf-count-bad{% elif count and status == 'unknown' %} ntf-count-warn{% endif %}">{{ count }}</span>
+        <span class="ntf-label">{{ label }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  <div class="ntf-facts">
+    <span>Самое старое ожидающее: <strong>{% if summary.oldest_pending %}{{ summary.oldest_pending }}{% else %}нет{% endif %}</strong></span>
+    {% for label, at, age in summary.last_sent %}
+    <span>{{ label }}, последняя отправка: <strong>{% if at is none %}ещё не было{% else %}{{ at|dt_msk }} ({{ age }}){% endif %}</strong></span>
+    {% endfor %}
+  </div>
+</div>

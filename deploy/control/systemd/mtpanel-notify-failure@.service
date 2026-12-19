@@ -1,0 +1,55 @@
+# Telegram alert "unit %i failed" (design 1.2). Every other mtpanel unit points here through
+# OnFailure=mtpanel-notify-failure@%n.service. Independent of the panel: it needs only curl and
+# the bot token in /etc/mtpanel/failure-notify.env (0600 root, loaded by systemd).
+#
+# - No OnFailure= here: a failing notifier must not trigger itself.
+# - Oneshot, so Restart= is not set (systemd refuses Restart=always for Type=oneshot).
+# - %i, not %I: the instance is a plain unit name and %I would turn its dashes into slashes.
+# - Rate limit: one start per instance (that is, per failing unit) every 10 minutes. A service
+#   in a crash loop asks for an alert at every restart (ExecStopPost= helper, because OnFailure=
+#   never fires for Restart=always units); systemd refuses the starts after the first, so the
+#   chat gets one message per unit per window. Instances do not share the limit. This is a
+#   deviation from the shared StartLimitIntervalSec=0 of the other units.
+
+[Unit]
+Description=telemt-panel failure notification for %i
+Documentation=https://github.com/levtmn/telemt-panel
+StartLimitIntervalSec=10min
+StartLimitBurst=1
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=-/etc/mtpanel/failure-notify.env
+ExecStart=/opt/mtpanel/current/deploy/control/notify-failure.sh %i
+# Only web and worker may hold the master key (design 1.2, 11.5). The file is root:0400, which
+# a root unit could still read, so it is hidden from every other unit at the mount level too.
+InaccessiblePaths=-/etc/mtpanel/master.key
+TimeoutStartSec=90
+MemoryMax=64M
+
+# Shared hardening list (design 1.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0027
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+
+# Extra hardening that is compatible with every mtpanel unit
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

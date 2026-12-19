@@ -1,0 +1,343 @@
+/* Styles of the catalog screens: Plans, Entry points and mirrors, Servers.
+   Bootstrap's variables (--bs-*) carry the light and dark palettes, so nothing here hard-codes a
+   page colour. CSP is style-src 'self': no inline styles, only classes from this file. */
+
+/* A quiet button that keeps its contrast in both themes (Bootstrap's outline-secondary is too
+   dim on the dark background). */
+.cat-btn-quiet {
+  --bs-btn-color: var(--bs-body-color);
+  --bs-btn-border-color: var(--bs-border-color);
+  --bs-btn-hover-color: var(--bs-body-color);
+  --bs-btn-hover-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-border-color: var(--bs-secondary-color);
+  --bs-btn-active-color: var(--bs-body-color);
+  --bs-btn-active-bg: var(--bs-tertiary-bg);
+  --bs-btn-active-border-color: var(--bs-secondary-color);
+  --bs-btn-disabled-color: var(--bs-secondary-color);
+  --bs-btn-disabled-border-color: var(--bs-border-color);
+}
+
+.cat-lead {
+  max-width: 48rem;
+}
+
+.cat-banner {
+  margin-bottom: 1rem;
+}
+
+/* Bootstrap's "dark" badge (system plan, removed server) is the page colour itself on a dark
+   theme, so the pill vanishes. Give it a lighter fill and an outline there. */
+[data-bs-theme="dark"] .badge.text-bg-dark {
+  color: var(--bs-body-color) !important;
+  background-color: var(--bs-tertiary-bg) !important;
+  border: 1px solid var(--bs-border-color);
+}
+
+.cat-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.cat-heading .badge {
+  font-size: 0.75rem;
+}
+
+/* --- forms ---------------------------------------------------------------------------------- */
+.cat-form-card {
+  width: 100%;
+  max-width: 42rem;
+}
+
+.cat-danger-card {
+  border-color: var(--bs-danger-border-subtle);
+}
+
+.cat-danger-card > .card-header {
+  color: var(--bs-danger-text-emphasis);
+  background: var(--bs-danger-bg-subtle);
+  border-bottom-color: var(--bs-danger-border-subtle);
+}
+
+/* The mirror IP only matters for mirrors: hide it while "direct" is chosen. Pure CSS (the page
+   has no script); a field that carries an error stays visible so the message can be read. */
+.cat-ep-form:has(select[name="kind"] option[value="direct"]:checked)
+  .cat-mirror-only:not(.cat-has-error) {
+  display: none;
+}
+
+/* --- facts ---------------------------------------------------------------------------------- */
+.cat-facts {
+  margin-bottom: 1rem;
+  display: grid;
+  grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr);
+  gap: 0.4rem 1rem;
+}
+
+.card-body > .cat-facts:last-child {
+  margin-bottom: 0;
+}
+
+.cat-facts dt {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.cat-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cat-notes {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 575.98px) {
+  .cat-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .cat-facts dt {
+    margin-top: 0.6rem;
+    font-size: 0.85rem;
+  }
+}
+
+/* --- tables --------------------------------------------------------------------------------- */
+/* The wrapper is a size container: when the room it gets is narrow (a phone, or a window with the
+   sidebar open) the table turns into a list of small cards, whatever the viewport width is. A
+   browser without container queries just scrolls the table sideways inside the wrapper. */
+.cat-table-wrap {
+  position: relative;
+  overflow-x: auto;
+  container: cat / inline-size;
+}
+
+.cat-nowrap {
+  white-space: nowrap;
+}
+
+.cat-table {
+  font-size: 0.95rem;
+}
+
+.cat-table > :not(caption) > * > * {
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+}
+
+.cat-table th {
+  font-size: 0.875rem;
+  font-weight: 600;
+  vertical-align: bottom;
+}
+
+.cat-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cat-cell-title {
+  min-width: 8rem;
+}
+
+/* A host name can be long (up to 253 characters). A normal one stays on one line; a very long
+   one is cut at the box width instead of stretching the table. (break-word, not anywhere: the
+   latter would let the browser squeeze every column to one character.) */
+.cat-host {
+  max-width: 14rem;
+  overflow-wrap: break-word;
+}
+
+.cat-host-narrow {
+  max-width: 12rem;
+}
+
+.cat-sub {
+  font-size: 0.85rem;
+  color: var(--bs-secondary-color);
+}
+
+.cat-row-muted > td {
+  color: var(--bs-secondary-color);
+}
+
+.cat-row-muted .cat-title {
+  font-weight: 500;
+}
+
+.cat-cell-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cat-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+/* Several lines that belong to one cell stay together (also in the card layout). */
+.cat-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+}
+
+.cat-stack .cat-sub {
+  white-space: nowrap;
+}
+
+/* A group of entry points / the headers of cards that carry a button on the right. */
+.cat-group > .card-header,
+.cat-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.cat-group .cat-table-wrap {
+  border-radius: 0 0 var(--bs-card-inner-border-radius) var(--bs-card-inner-border-radius);
+}
+
+/* Up/down buttons: two tiny forms side by side. */
+.cat-arrows {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.cat-arrows form {
+  margin: 0;
+}
+
+.cat-arrow {
+  min-width: 2rem;
+  line-height: 1.2;
+}
+
+/* --- link preview --------------------------------------------------------------------------- */
+.cat-links {
+  margin: 0;
+  padding-left: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.cat-sample-url {
+  display: block;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-body-color);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+/* --- narrow room: a table row becomes a small card -------------------------------------------- */
+@container cat (max-width: 879.98px) {
+  .cat-table {
+    --bs-table-bg: transparent;
+    --bs-table-hover-bg: transparent;
+  }
+
+  .cat-table,
+  .cat-table tbody,
+  .cat-table tr,
+  .cat-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .cat-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .cat-table tbody tr {
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+    background: var(--bs-body-bg);
+  }
+
+  .cat-group .cat-table tbody tr {
+    border-radius: 0.375rem;
+    margin: 0.5rem 0.75rem 0;
+    width: auto;
+  }
+
+  .cat-group .cat-table tbody tr:last-child {
+    margin-bottom: 0.75rem;
+  }
+
+  .cat-table td {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+    padding: 0.3rem 0;
+    border: 0;
+    box-shadow: none;
+    text-align: right;
+    background: transparent;
+  }
+
+  .cat-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 45%;
+    text-align: left;
+    font-size: 0.85rem;
+    font-weight: 400;
+    color: var(--bs-secondary-color);
+  }
+
+  .cat-table td[data-label=""]::before {
+    content: none;
+  }
+
+  .cat-table td.cat-cell-title {
+    min-width: 0;
+    display: block;
+    text-align: left;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid var(--bs-border-color);
+    margin-bottom: 0.2rem;
+  }
+
+  .cat-table td.cat-cell-title::before {
+    content: none;
+  }
+
+  .cat-table td.cat-cell-actions {
+    justify-content: flex-end;
+    padding-top: 0.5rem;
+  }
+
+  .cat-table td.cat-nowrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .cat-table td .cat-stack {
+    align-items: flex-end;
+  }
+}
+
+/* "Порядок ссылок у пользователей": long labels and host names must wrap at phone width
+   (a flex item's min-width defaults to its content and pushed the page sideways at 390 px). */
+.cat-user-order > li > * { min-width: 0; }
+.cat-user-order .cat-title,
+.cat-user-order .mono { overflow-wrap: anywhere; word-break: break-word; }

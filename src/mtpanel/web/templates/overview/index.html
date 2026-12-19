@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% from "backups/_parts.html" import expiry, when %}
+{% block title %}Обзор{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+<link rel="stylesheet" href="/static/ops.css">
+{% endblock %}
+{% block scripts %}
+<script src="/static/ops.js" defer></script>
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Обзор</h1>
+
+{% if safe_mode %}
+<div class="alert alert-danger" role="alert" id="safe-mode-banner">
+  <h2 class="h5 alert-heading">Включён безопасный режим после восстановления</h2>
+  <p class="mb-2">
+    База панели восстановлена из резервной копии. Пока режим не выключен, панель не отправляет
+    изменения на ноды: сначала нужно сверить данные с нодами.
+  </p>
+  <ul class="mb-2">
+    <li>Включён: {{ safe_mode_entered_at|dt_msk }}</li>
+    <li>Источник: <span class="mono">{{ safe_mode.source }}</span></li>
+    <li>Копия сделана: {{ safe_mode.backup_taken_at|dt_msk }}</li>
+  </ul>
+  <p class="mb-0">Как выйти из режима, написано в разделе <a class="alert-link" href="/settings#safe-mode">«Настройки»</a>.</p>
+</div>
+{% endif %}
+{% if observe_text %}<div class="alert alert-info" role="status">{{ observe_text }}</div>{% endif %}
+
+<section class="sys-cards mb-4" aria-label="Пользователи">
+  {% for card in cards %}
+  <a class="sys-card sys-card-{{ card.tone }}" href="{{ card.href }}">
+    <span class="sys-card-count">{{ card.count }}</span>
+    <span class="sys-card-label">{{ card.label }}</span>
+  </a>
+  {% endfor %}
+</section>
+
+{% include "overview/_live.html" %}
+
+<div class="sys-grid sys-grid-main">
+  <div class="sys-stack">
+    <section class="card sys-panel sys-panel-flush" aria-labelledby="h-upcoming">
+      <div class="card-header">
+        <h2 id="h-upcoming">Ближайшие окончания</h2>
+        <span class="small sys-muted">в ближайшие {{ upcoming_days|count_ru("день", "дня", "дней") }}</span>
+      </div>
+      <div class="card-body">
+        {% if upcoming %}
+        <div class="sys-table-wrap">
+          <table class="table table-hover align-middle sys-table">
+            <thead>
+              <tr>
+                <th scope="col">Пользователь</th>
+                <th scope="col">Тариф</th>
+                <th scope="col">Срок</th>
+                <th scope="col">Осталось</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in upcoming %}
+              <tr>
+                <td class="sys-cell-title" data-label="Пользователь">
+                  <a class="sys-name" href="/users/{{ row.id }}">{{ row.display_name }}</a>
+                  <div class="sys-sub mono">{{ row.username }}</div>
+                </td>
+                <td data-label="Тариф">{{ row.plan_name or "—" }}</td>
+                <td data-label="Срок">{{ expiry(row.expires_at) }}</td>
+                <td data-label="Осталось"><span class="badge text-bg-{{ row.tone }}">{{ row.expires_at|days_left(now) }}</span></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="sys-empty">В ближайшие {{ upcoming_days|count_ru("день", "дня", "дней") }} ни у кого не заканчивается срок.</div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  <div class="sys-stack">
+    <section class="card sys-panel" aria-labelledby="h-backup">
+      <div class="card-header">
+        <h2 id="h-backup">Резервная копия</h2>
+        <a class="small" href="/backups">Все копии</a>
+      </div>
+      <div class="card-body">
+        {% if backup.latest is none %}
+        <p class="mb-2"><span class="badge text-bg-warning">Копий нет</span></p>
+        <p class="mb-0 small sys-muted">
+          Резервных копий пока нет. Таймер создаёт их каждый час; вручную:
+          <code>mtpanel backup create</code>.
+        </p>
+        {% else %}
+        {% set latest = backup.latest %}
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+          <span class="badge text-bg-{{ latest.status_tone }}">{{ latest.status_label }}</span>
+          <span class="sys-strong">{{ latest.age }}</span>
+        </div>
+        <dl class="sys-dl sys-dl-compact mb-0">
+          <dt>Тип</dt>
+          <dd>{{ latest.kind_label }}</dd>
+          <dt>Начата</dt>
+          <dd>{{ latest.started_at|dt_msk }}</dd>
+          <dt>Размер</dt>
+          <dd>{{ latest.size_bytes|bytes_ru }}</dd>
+        </dl>
+        {% if latest.status != "ok" %}
+        <p class="mt-3 mb-0 small">
+          {% if backup.last_ok %}
+          Последняя успешная: {{ backup.last_ok.age }} ({{ backup.last_ok.started_at|dt_msk }}).
+          {% else %}
+          Успешных копий ещё не было.
+          {% endif %}
+        </p>
+        {% endif %}
+        {% if backup.stale %}
+        <div class="alert alert-warning mt-3 mb-0" role="alert">
+          Давно нет успешной резервной копии. Копии делаются каждый час: проверьте
+          <a class="alert-link" href="/backups">журнал копий</a>.
+        </div>
+        {% endif %}
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+
+<section class="card sys-panel sys-panel-flush mt-3" aria-labelledby="h-audit">
+  <div class="card-header">
+    <h2 id="h-audit">Последние записи журнала</h2>
+    <a class="small" href="/audit">Весь журнал</a>
+  </div>
+  <div class="card-body">
+    {% if audit %}
+    <div class="sys-table-wrap">
+      <table class="table table-hover align-middle sys-table">
+        <thead>
+          <tr>
+            <th scope="col">Время</th>
+            <th scope="col">Кто</th>
+            <th scope="col">Описание</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in audit %}
+          <tr>
+            <td class="sys-cell-title" data-label="Время">{{ when(item.at) }}</td>
+            <td data-label="Кто"><span class="mono">{{ item.actor }}</span></td>
+            <td data-label="Описание" class="sys-cell-text">
+              {% if item.summary %}{{ item.summary }}{% else %}<span class="sys-muted">{{ item.action }}</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="sys-empty">Записей в журнале пока нет.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

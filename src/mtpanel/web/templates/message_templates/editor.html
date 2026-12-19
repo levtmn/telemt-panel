@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% set action = "/templates/" ~ view.key ~ "/" ~ view.channel %}
+{% block title %}Шаблон {{ view.key }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+<link rel="stylesheet" href="/static/message_templates.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/templates">← Шаблоны</a></nav>
+<h1 class="h3 mb-1 cat-heading">{{ view.title }}
+  {% if view.overridden %}<span class="badge text-bg-warning">Изменён</span>{% else %}<span class="badge text-bg-secondary">По умолчанию</span>{% endif %}
+</h1>
+<p class="text-body-secondary mb-3"><span class="mono">{{ view.key }}</span> · {{ channel_label }}{% if view.updated_at %} · изменён {{ view.updated_at|dt_msk }}{% endif %}</p>
+
+{% if state.problems %}
+<div class="alert alert-danger" role="alert" id="save-problems">
+  <strong>Шаблон не сохранён:</strong>
+  <ul class="mb-0">
+    {% for problem in state.problems %}<li>{{ problem }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-12 col-xl-8">
+    <div class="card cat-form-card mt-card">
+      <div class="card-body">
+        <form method="post" action="{{ action }}" id="template-form">
+          {{ csrf_input(csrf_token) }}
+          {% if is_mail %}
+          <div class="mb-3">
+            <label class="form-label" for="f-subject">Тема письма</label>
+            <input class="form-control{% if state.problems %} is-invalid{% endif %}" id="f-subject" name="subject" type="text"
+                   value="{{ state.subject }}" maxlength="{{ max_subject }}" autocomplete="off" spellcheck="false">
+            <div class="form-text">Одна строка, до {{ max_subject }} символов.</div>
+          </div>
+          {% endif %}
+          <div class="mb-3">
+            <label class="form-label" for="f-body">Текст сообщения</label>
+            <textarea class="form-control mt-code{% if state.problems %} is-invalid{% endif %}" id="f-body" name="body" rows="14"
+                      spellcheck="false" autocomplete="off" aria-describedby="body-help">{{ state.body }}</textarea>
+            <div class="form-text" id="body-help">До {{ max_chars }} символов. Переменные пишутся так: <code>{{ '{{ name }}' }}</code>; условия: <code>{{ '{% if amount %}…{% endif %}' }}</code>. Вызовы функций, присваивания и подключение других шаблонов не поддерживаются.</div>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-primary" type="submit">Сохранить</button>
+            <button class="btn cat-btn-quiet" type="submit" formaction="{{ action }}/preview"
+                    hx-post="{{ action }}/preview" hx-include="#template-form" hx-target="#preview" hx-swap="innerHTML">Предпросмотр</button>
+            <a class="btn cat-btn-quiet" href="/templates">Отмена</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card cat-form-card mt-card mt-4">
+      <div class="card-header">Предпросмотр</div>
+      <div class="card-body" id="preview" aria-live="polite">
+        {% if state.preview %}
+          {% set preview = state.preview %}
+          {% include "message_templates/_preview.html" %}
+        {% else %}
+          <p class="text-body-secondary mb-0">Нажмите «Предпросмотр»: сообщение будет построено на примерных данных, ничего не отправляется и не сохраняется.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <details class="card cat-form-card mt-card mt-4" id="default-text">
+      <summary class="card-header mt-summary">Текст по умолчанию</summary>
+      <div class="card-body">
+        {% if is_mail and view.default_subject is not none %}
+        <div class="mt-preview-label">Тема</div>
+        <pre class="mt-preview-body mt-default">{{ view.default_subject }}</pre>
+        {% endif %}
+        <div class="mt-preview-label">Текст</div>
+        <pre class="mt-preview-body mt-default">{{ view.default_body }}</pre>
+      </div>
+    </details>
+
+    {% if view.overridden %}
+    <div class="card cat-form-card cat-danger-card mt-card mt-4">
+      <div class="card-header">Вернуть по умолчанию</div>
+      <div class="card-body">
+        <p>Изменённый текст будет удалён, снова заработает текст по умолчанию. Уже поставленные в очередь сообщения не меняются.</p>
+        <form method="post" action="{{ action }}/reset" data-confirm="Вернуть текст по умолчанию? Изменения будут удалены.">
+          {{ csrf_input(csrf_token) }}
+          <button class="btn btn-outline-danger" type="submit">Вернуть по умолчанию</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-12 col-xl-4">
+    <div class="card" id="variables">
+      <div class="card-header">Переменные</div>
+      <div class="card-body">
+        <dl class="mt-vars mb-0">
+          {% for variable in variables %}
+          <dt><code>{{ variable.name }}</code></dt>
+          <dd>{{ variable.help or "—" }}</dd>
+          {% endfor %}
+        </dl>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

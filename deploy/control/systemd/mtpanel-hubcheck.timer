@@ -1,0 +1,16 @@
+# Hub check: shortly after boot (the result file lives in /run and is gone after a reboot) and daily.
+
+[Unit]
+Description=telemt-panel daily and boot-time hub check
+Documentation=https://github.com/levtmn/telemt-panel
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Timer]
+OnBootSec=2min
+OnCalendar=daily
+RandomizedDelaySec=10min
+Persistent=true
+Unit=mtpanel-hubcheck.service
+
+[Install]
+WantedBy=timers.target

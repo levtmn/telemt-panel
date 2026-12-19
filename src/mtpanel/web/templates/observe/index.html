@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Наблюдение{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+<link rel="stylesheet" href="/static/ops.css">
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-2">Наблюдение</h1>
+<p class="text-body-secondary">
+  Пока сервер в режиме наблюдения, панель ничего на него не отправляет, а только сравнивает: что
+  должно быть по панели и что есть на сервере. Здесь видно, готов ли каждый сервер к переходу в
+  режим управления. Страница только показывает данные: сам переход выполняется отдельно.
+</p>
+
+{% if not worker_alive %}
+<div class="alert alert-danger" role="alert" id="worker-banner">
+  <strong>Воркер не отвечает: данные могут быть устаревшими.</strong>
+  Сравнение выполняет воркер после каждого полного опроса.
+</div>
+{% endif %}
+
+<div class="ops-verdict ops-verdict-{{ overall.tone }} ops-overall" id="overall-verdict" role="status">
+  {{ overall.text }}
+</div>
+
+{% if not reports %}
+<div class="sys-empty">Серверов пока нет. Добавьте первый в разделе <a href="/servers">«Серверы»</a>.</div>
+{% endif %}
+
+{% for r in reports %}
+<section class="card ops-panel mb-3" aria-labelledby="node-{{ r.node_id }}" id="node-section-{{ r.node_id }}">
+  <div class="card-header">
+    <h2 id="node-{{ r.node_id }}"><a href="/servers/{{ r.node_id }}">{{ r.name }}</a></h2>
+    <span class="ops-age">
+      {% if r.summary_at is not none %}сводка от {{ r.summary_at|dt_msk }}, {{ r.summary_age }}{% else %}сводки ещё нет{% endif %}
+    </span>
+  </div>
+  <div class="card-body">
+    <dl class="ops-facts mb-3">
+      <dt>Статус</dt>
+      <dd>{{ r.status_label }}</dd>
+      <dt>Режим</dt>
+      <dd>{{ r.mode_label }}</dd>
+      <dt>Установка telemt</dt>
+      <dd>{{ r.layout_label }}</dd>
+      <dt>Полный опрос</dt>
+      <dd>{% if r.last_full_poll_at is not none %}{{ r.last_full_poll_age }} <span class="ops-small ops-muted">({{ r.last_full_poll_at|dt_msk }})</span>{% else %}ещё не было{% endif %}</dd>
+    </dl>
+
+    <div class="ops-verdict ops-verdict-{{ r.verdict_tone }} mb-3" role="status">{{ r.verdict }}</div>
+
+    {% if not r.pollable %}
+    <p class="ops-note-warn">Сервер не опрашивается (статус «{{ r.status_label }}»): сводка не обновляется.</p>
+    {% endif %}
+    {% if r.stale and r.has_summary %}
+    <p class="ops-note-warn">Сводка устарела: числа ниже могли измениться. Свежая появится после следующего полного опроса.</p>
+    {% endif %}
+
+    {% if r.has_summary %}
+    <div class="ops-table-wrap">
+      <table class="table ops-table" aria-label="Расхождения сервера {{ r.name }}">
+        <thead>
+          <tr>
+            <th scope="col">Класс</th>
+            <th scope="col">Тип</th>
+            <th scope="col" class="ops-num">Число</th>
+            <th scope="col">Пользователи</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in r.rows %}
+          <tr{% if not row.count %} class="ops-row-quiet"{% endif %}>
+            <td class="ops-cell-title ops-wrap" data-label="Класс">{{ row.label }} <span class="mono ops-small ops-muted">{{ row.key }}</span></td>
+            <td data-label="Тип">{% if row.expected %}<span class="badge text-bg-info">ожидаемое</span>{% else %}<span class="badge text-bg-{{ 'danger' if row.count else 'secondary' }}">неожиданное</span>{% endif %}</td>
+            <td data-label="Число" class="ops-num">{{ row.count }}</td>
+            <td data-label="Пользователи" class="ops-cell-text">
+              {% if row.samples %}
+              <ul class="ops-names">
+                {% for name in row.samples %}<li class="mono">{{ name }}</li>{% endfor %}
+              </ul>
+              {% if row.more %}<div class="ops-small ops-muted mt-1">и ещё {{ row.more }}</div>{% endif %}
+              {% elif row.count %}
+              <span class="ops-muted ops-small">имена не переданы</span>
+              {% else %}
+              <span class="ops-muted">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="ops-note">Ожидаемых: {{ r.expected_total }}, неожиданных: {{ r.unexpected_total }}. В списке не больше 20 имён на класс.</p>
+    {% else %}
+    <div class="ops-empty">
+      {% if r.damaged %}Сводка по этому серверу повреждена и не может быть показана.{% else %}Сводки по этому серверу ещё нет: воркер пишет её после первого полного опроса.{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+
+<section class="card ops-panel mb-3" aria-labelledby="h-classes">
+  <div class="card-header"><h2 id="h-classes">Что означают классы и что делать</h2></div>
+  <div class="card-body">
+    <p class="mb-1">
+      <strong>Ожидаемые</strong> различия панель исправит сама после перехода в режим управления;
+      вы подтверждаете их списком. <strong>Неожиданные</strong> различия надо разобрать до
+      перехода: панель никогда не удаляет и не «чинит» то, чего не знает.
+    </p>
+    <p class="ops-note mt-0">Сводка считается устаревшей через {{ stale_after }}.</p>
+    <dl class="ops-class-help mb-0">
+      {% for info in classes %}
+      <dt>
+        {{ info.label }}
+        {% if info.expected %}<span class="badge text-bg-info">ожидаемое</span>{% else %}<span class="badge text-bg-danger">неожиданное</span>{% endif %}
+        <span class="mono ops-small ops-muted">{{ info.key }}</span>
+      </dt>
+      <dd>
+        {{ info.meaning }}
+        <span class="ops-what"><strong>Что делать:</strong> {{ info.action }}</span>
+      </dd>
+      {% endfor %}
+    </dl>
+  </div>
+</section>
+{% endblock %}

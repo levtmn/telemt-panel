@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% from "notifications/_parts.html" import status %}
+{% block title %}Каналы уведомлений{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+<link rel="stylesheet" href="/static/ops.css">
+<link rel="stylesheet" href="/static/notifications.css">
+{% endblock %}
+{% block content %}
+<p class="small mb-1"><a href="/notifications">← Все уведомления</a></p>
+<h1 class="h3 mb-2">Каналы уведомлений</h1>
+<p class="text-body-secondary">
+  Здесь хранятся секреты каналов и проверяется связь. Токен бота и пароль SMTP шифруются
+  мастер-ключом панели и больше нигде не показываются.
+</p>
+
+{% if not worker_alive %}
+<div class="alert alert-danger" role="alert" id="worker-banner">
+  <strong>Воркер не отвечает: сообщения не отправляются.</strong>
+  Проверочное сообщение дойдёт только после того, как воркер заработает.
+</div>
+{% endif %}
+
+{% if errors %}
+<div class="alert alert-danger" role="alert">Настройки не сохранены. Исправьте отмеченные поля.</div>
+{% endif %}
+{% if errors.form %}<div class="alert alert-danger" role="alert">{{ errors.form }}</div>{% endif %}
+
+<section class="card sys-panel mb-3" aria-labelledby="h-secrets">
+  <div class="card-body">
+    <h2 class="h5" id="h-secrets">Секреты и контакт</h2>
+    <form method="post" action="/notifications/channels" autocomplete="off">
+      {{ csrf_input(csrf_token) }}
+      <div class="mb-3">
+        <label class="form-label" for="f-bot_token">Токен Telegram-бота</label>
+        <input class="form-control mono{% if errors.bot_token %} is-invalid{% endif %}" id="f-bot_token" name="bot_token" type="password"
+               autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="512"
+               aria-describedby="h-bot_token"{% if errors.bot_token %} aria-invalid="true"{% endif %}>
+        {% if errors.bot_token %}<div class="invalid-feedback">{{ errors.bot_token }}</div>{% endif %}
+        <div class="form-text" id="h-bot_token">
+          {% if state.bot_token_set %}Сейчас: <strong>задан</strong>{% if state.bot_token_fp %}, отпечаток <span class="mono">{{ state.bot_token_fp }}</span>{% endif %}.
+          Оставьте поле пустым, чтобы сохранить текущий токен.{% else %}Сейчас: <strong>не задан</strong>. Без токена Telegram-сообщения не уходят.{% endif %}
+        </div>
+        <div class="form-text" id="h-bot_link">
+          Ссылка на бота в сообщениях пользователям:
+          {% if state.bot_link %}<span class="mono">{{ state.bot_link }}</span> (её определяет сам Telegram по токену, менять не нужно){% else %}<strong>пока не известна</strong>: рабочий процесс узнаёт имя бота у Telegram через минуту после сохранения токена{% endif %}.
+        </div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="f-smtp_password">Пароль SMTP</label>
+        <input class="form-control{% if errors.smtp_password %} is-invalid{% endif %}" id="f-smtp_password" name="smtp_password" type="password"
+               autocomplete="new-password" maxlength="256"
+               aria-describedby="h-smtp_password"{% if errors.smtp_password %} aria-invalid="true"{% endif %}>
+        {% if errors.smtp_password %}<div class="invalid-feedback">{{ errors.smtp_password }}</div>{% endif %}
+        <div class="form-text" id="h-smtp_password">
+          {% if state.smtp_password_set %}Сейчас: <strong>задан</strong>{% if state.smtp_password_fp %}, отпечаток <span class="mono">{{ state.smtp_password_fp }}</span>{% endif %}.
+          Оставьте поле пустым, чтобы сохранить текущий пароль.{% else %}Сейчас: <strong>не задан</strong>.{% endif %}
+        </div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="f-admin_contact">Контакт администратора для пользователей</label>
+        <input class="form-control{% if errors.admin_contact %} is-invalid{% endif %}" id="f-admin_contact" name="admin_contact" type="text"
+               value="{{ contact_value }}" maxlength="{{ contact_max }}" autocomplete="off"
+               aria-describedby="h-admin_contact"{% if errors.admin_contact %} aria-invalid="true"{% endif %}>
+        {% if errors.admin_contact %}<div class="invalid-feedback">{{ errors.admin_contact }}</div>{% endif %}
+        <div class="form-text" id="h-admin_contact">Этот текст (например, @username) пользователи видят в письмах как «с кем связаться». Не длиннее {{ contact_max }} символов.</div>
+      </div>
+      <button class="btn btn-primary" type="submit">Сохранить</button>
+    </form>
+  </div>
+</section>
+
+<section class="card sys-panel mb-3" id="admins" aria-labelledby="h-admins">
+  <div class="card-body">
+    <h2 class="h5" id="h-admins">Администраторы бота</h2>
+    <p class="ops-small ops-muted">
+      Эти Telegram ID могут управлять оповещениями в боте (команды /status, /alerts и другие).
+      Остальные, кто пишет боту, видят только пользовательские кнопки. Свой ID можно узнать
+      у любого бота вроде @userinfobot.
+    </p>
+    <p class="small" id="admins-source">
+      Сейчас действует:
+      {% if admins.source == "db" %}<strong>список из панели</strong>
+      {% elif admins.source == "file" %}<strong>список из файла настроек</strong> (<span class="mono">[telegram] admin_user_ids</span>)
+      {% else %}<strong>ничего не задано</strong>: команды администратора в боте недоступны{% endif %}
+      {% if admins.effective %}: {% for i in admins.effective %}<span class="mono">{{ i }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.
+      {% if admins.source == "db" and admins.file_ids %}<br>В файле: {% for i in admins.file_ids %}<span class="mono">{{ i }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+      {% if admins.db_invalid %}<br><span class="text-danger">Сохранённое в панели значение повреждено и игнорируется.</span>{% endif %}
+    </p>
+    <form method="post" action="/notifications/channels/admins" autocomplete="off">
+      {{ csrf_input(csrf_token) }}
+      <div class="mb-3">
+        <label class="form-label" for="f-admin_ids">Telegram ID администраторов</label>
+        <input class="form-control mono{% if errors.admin_ids %} is-invalid{% endif %}" id="f-admin_ids" name="admin_ids" type="text"
+               inputmode="numeric" value="{{ admin_ids_text }}" maxlength="200" autocomplete="off"
+               aria-describedby="h-admin_ids"{% if errors.admin_ids %} aria-invalid="true"{% endif %}>
+        {% if errors.admin_ids %}<div class="invalid-feedback">{{ errors.admin_ids }}</div>{% endif %}
+        <div class="form-text" id="h-admin_ids">От 1 до {{ admins_max }} чисел через пробел или запятую. Пустой список не принимается.</div>
+      </div>
+      <button class="btn btn-primary" type="submit">Сохранить список</button>
+    </form>
+    {% if admins.db_ids is not none or admins.db_invalid %}
+    <form class="mt-2" method="post" action="/notifications/channels/admins/reset">
+      {{ csrf_input(csrf_token) }}
+      <button class="btn btn-outline-secondary ops-btn-quiet" type="submit"
+              data-confirm="Удалить список из панели и вернуться к значению из файла настроек?">Сбросить к значению из файла</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card sys-panel mb-3" aria-labelledby="h-config">
+  <div class="card-body">
+    <h2 class="h5" id="h-config">Из файла настроек</h2>
+    <p class="ops-small ops-muted">
+      Эти значения только для чтения. Их меняют в файле <span class="mono">{{ config_file }}</span>
+      и перезапускают воркер.
+    </p>
+    <dl class="ntf-dl">
+      {% for label, value in config_rows %}
+      <dt>{{ label }}</dt><dd class="mono">{{ value }}</dd>
+      {% endfor %}
+    </dl>
+  </div>
+</section>
+
+<section class="card sys-panel mb-3" id="tests" aria-labelledby="h-tests">
+  <div class="card-body">
+    <h2 class="h5" id="h-tests">Проверка связи</h2>
+    <p class="ops-small ops-muted">
+      Сообщение уходит через обычную очередь, поэтому проверяется весь путь. Не чаще одного раза
+      в {{ rate_limit_s }} секунд на канал; результат виден здесь после следующей загрузки страницы.
+    </p>
+    {% for kind, label in test_labels.items() %}
+    {% set last = tests[kind] %}
+    <div class="ntf-test-box">
+      <form method="post" action="/notifications/channels/test/{{ kind }}">
+        {{ csrf_input(csrf_token) }}
+        <button class="btn btn-outline-secondary ops-btn-quiet" type="submit">{{ label }}</button>
+      </form>
+      <span class="ops-small">Результат последней проверки:
+        {% if last %}
+        <a href="/notifications/{{ last.row.id }}">{{ last.row.created_at|dt_msk }}</a>, {{ status(last) }}
+        {% if last.error_short %}<span class="ntf-error">{{ last.error_short }}</span>{% endif %}
+        {% else %}ещё не запускалась{% endif %}
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

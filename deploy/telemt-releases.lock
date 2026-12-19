@@ -1,0 +1,10 @@
+# telemt release lock (design 10.4, read by mtpanel.telemt.releases.parse_lock).
+#
+# One line per pinned archive:   <version> <asset> <tar_sha256>
+#   <version>     MAJOR.MINOR.PATCH, e.g. 3.5.11
+#   <asset>       telemt-x86_64-linux-musl.tar.gz | telemt-aarch64-linux-musl.tar.gz
+#   <tar_sha256>  64 lowercase hex digits: the sha256 of the .tar.gz as published on GitHub
+#
+# Lines starting with '#' and blank lines are ignored. A version that is not listed here can
+# still be installed, but only after the admin confirms the computed hash in the UI.
+# Add an entry only after checking the hash against the upstream release by a second channel.

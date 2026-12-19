@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, select_field %}
+{% set editing = mode == "edit" %}
+{% block title %}{% if editing %}Правило «{{ rule.label }}»{% else %}Новое правило{% endif %}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+<link rel="stylesheet" href="/static/message_templates.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/reminders">← Напоминания</a></nav>
+<h1 class="h3 mb-3 cat-heading">{% if editing %}{{ rule.label }}
+  {% if rule.is_default %}<span class="badge text-bg-info">Основное</span>{% endif %}
+  {% if rule.enabled %}<span class="badge text-bg-success">Включено</span>{% else %}<span class="badge text-bg-secondary">Выключено</span>{% endif %}
+  {% else %}Новое правило{% endif %}</h1>
+
+{% if editing %}
+  {% for note in warnings %}<div class="alert alert-warning mt-warning" role="alert">{{ note }}</div>{% endfor %}
+{% endif %}
+
+<div class="card cat-form-card mt-card">
+  <div class="card-body">
+    <form method="post" action="{% if editing %}/reminders/{{ rule.id }}{% else %}/reminders{% endif %}">
+      {{ csrf_input(csrf_token) }}
+      <div class="row g-3">
+        <div class="col-sm-6">
+          {{ field("offset_days", "Смещение, дней", value=form.values.get("offset_days", ""), type="number",
+                   required=True, error=form.errors.get("offset_days"), min=-max_offset, max=max_offset,
+                   inputmode="numeric",
+                   help="Относительно даты окончания: -1 — за день до, 0 — в день окончания, 3 — через три дня после. От -" ~ max_offset ~ " до " ~ max_offset ~ ".") }}
+        </div>
+        <div class="col-sm-6">
+          {{ field("send_at_local", "Время отправки (МСК)", value=form.values.get("send_at_local", ""), type="text",
+                   required=True, error=form.errors.get("send_at_local"), maxlength=5, inputmode="numeric",
+                   placeholder="12:00", autocomplete="off",
+                   help="ЧЧ:ММ, от 00:00 до 21:59. С 22:00 до 09:00 пользователям ничего не отправляется.") }}
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-sm-6">
+          {{ select_field("audience", "Кому", audience_options, value=form.values.get("audience", "user"),
+                          required=True, error=form.errors.get("audience"),
+                          help="Рассылку по правилам для администратора пока не выполняет ни один планировщик.") }}
+        </div>
+        <div class="col-sm-6">
+          {{ select_field("template_key", "Шаблон", template_options, value=form.values.get("template_key", ""),
+                          required=True, error=form.errors.get("template_key"),
+                          help="Для пользователя — шаблон «user.*», для администратора — «admin.*». Текст шаблонов правится на странице «Шаблоны».") }}
+        </div>
+      </div>
+
+      <fieldset class="mb-3">
+        <legend class="form-label fs-6">Каким пользователям</legend>
+        <div class="mt-kinds">
+          {% for kind, label in kind_options %}
+          <div class="form-check">
+            <input class="form-check-input{% if form.errors.get('plan_kinds') %} is-invalid{% endif %}" type="checkbox" id="f-kind_{{ kind }}" name="kind_{{ kind }}" value="1"{% if form.values.get("kind_" ~ kind) %} checked{% endif %}>
+            <label class="form-check-label" for="f-kind_{{ kind }}">{{ label }}</label>
+          </div>
+          {% endfor %}
+        </div>
+        {% if form.errors.get("plan_kinds") %}<div class="text-danger small mt-1" id="e-plan_kinds">{{ form.errors.get("plan_kinds") }}</div>{% endif %}
+        <div class="form-text">По типу тарифа пользователя.</div>
+      </fieldset>
+
+      <div class="form-check mb-3">
+        <input class="form-check-input{% if form.errors.get('enabled') %} is-invalid{% endif %}" type="checkbox" id="f-enabled" name="enabled" value="1"{% if form.values.get("enabled") %} checked{% endif %}>
+        <label class="form-check-label" for="f-enabled">Правило включено</label>
+        {% if form.errors.get("enabled") %}<div class="text-danger small" id="e-enabled">{{ form.errors.get("enabled") }}</div>{% endif %}
+      </div>
+      {% if editing and rule.is_default %}
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="f-confirm" name="confirm" value="1"{% if form.values.get("confirm") %} checked{% endif %}>
+        <label class="form-check-label" for="f-confirm">Я понимаю: если выключить основное правило, напоминания об окончании срока перестанут приходить</label>
+      </div>
+      {% endif %}
+
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">{% if editing %}Сохранить{% else %}Создать правило{% endif %}</button>
+        <a class="btn cat-btn-quiet" href="/reminders">Отмена</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if editing %}
+<div class="card cat-form-card mt-card mt-4" id="targets">
+  <div class="card-header">Кого напомнило бы сегодня</div>
+  <div class="card-body">
+    {% if targets.target_date %}
+    <p>Срок которых заканчивается <strong>{{ targets.target_date|date_ru }}</strong>: {{ targets.total }}.
+      {% if targets.without_mailbox %}Без рабочей почты (письмо не уйдёт): {{ targets.without_mailbox }}.{% endif %}
+      {% if targets.already_queued %}Уже получили или стоят в очереди по этому правилу: {{ targets.already_queued }}.{% endif %}</p>
+    {% if targets.names %}
+    <ul class="mt-targets">
+      {% for name in targets.names %}<li>{{ name }}</li>{% endfor %}
+    </ul>
+    {% if targets.more %}<p class="form-text mb-0">…и ещё {{ targets.more }}.</p>{% endif %}
+    {% endif %}
+    <p class="form-text mb-0 mt-2">Только просмотр: ничего не отправляется. Учитываются активные пользователи; время отправки и включённость правила не влияют на этот список.</p>
+    {% else %}
+    <p class="mb-0">Дату определить не удалось.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card cat-form-card mt-card mt-4" id="state">
+  <div class="card-header">Состояние</div>
+  <div class="card-body">
+    <p class="mb-2">Отправлено или поставлено в очередь по этому правилу: <strong>{{ rule.queued_total }}</strong>.</p>
+    {% if rule.enabled %}
+    <form method="post" action="/reminders/{{ rule.id }}/disable"{% if not rule.is_default %} data-confirm="Выключить правило? Напоминания по нему перестанут создаваться."{% endif %}>
+      {{ csrf_input(csrf_token) }}
+      {% if rule.is_default %}
+      <div class="alert alert-warning" role="alert">Это основное правило. Если его выключить, пользователи перестанут получать напоминания об окончании срока.</div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="f-confirm-off" name="confirm" value="1">
+        <label class="form-check-label" for="f-confirm-off">Да, выключить основное правило</label>
+      </div>
+      {% endif %}
+      <button class="btn cat-btn-quiet" type="submit">Выключить</button>
+    </form>
+    {% else %}
+    <form method="post" action="/reminders/{{ rule.id }}/enable">
+      {{ csrf_input(csrf_token) }}
+      <button class="btn btn-primary" type="submit">Включить</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card cat-form-card cat-danger-card mt-card mt-4" id="delete">
+  <div class="card-header">Удаление</div>
+  <div class="card-body">
+    <p>Удаляется только правило. Уже созданные по нему напоминания остаются в журнале уведомлений, а стоящие в очереди будут отправлены. Если позже создать такое же правило, оно будет новым: пользователи, которых уже предупредило старое, могут получить напоминание ещё раз. Чтобы просто остановить рассылку, выключите правило.</p>
+    <form method="post" action="/reminders/{{ rule.id }}/delete">
+      {{ csrf_input(csrf_token) }}
+      <div class="form-check mb-3">
+        <input class="form-check-input{% if form.errors.get('confirm_delete') %} is-invalid{% endif %}" type="checkbox" id="f-confirm_delete" name="confirm_delete" value="1">
+        <label class="form-check-label" for="f-confirm_delete">Да, удалить правило «{{ rule.label }}»</label>
+        {% if form.errors.get("confirm_delete") %}<div class="text-danger small" id="e-confirm_delete">{{ form.errors.get("confirm_delete") }}</div>{% endif %}
+      </div>
+      <button class="btn btn-outline-danger" type="submit">Удалить правило</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

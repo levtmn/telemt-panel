@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pagination, status_badge %}
+{% from "users/_parts.html" import expiry_badge, filter_select %}
+{% block title %}Пользователи{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/users.css">
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <h1 class="h3 mb-0">Пользователи</h1>
+  <a class="btn btn-primary" href="/users/new">Добавить пользователя</a>
+</div>
+
+<nav class="users-chips mb-3" aria-label="Быстрые фильтры">
+  {% for chip in chips %}
+  <a class="users-chip users-chip-{{ chip.tone }}{% if chip.active %} active{% endif %}" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>
+    <span class="users-chip-count">{{ chip.count }}</span>
+    <span class="users-chip-label">{{ chip.label }}</span>
+  </a>
+  {% endfor %}
+</nav>
+
+<form class="card card-body users-filters mb-3" method="get" action="/users" role="search">
+  <div class="users-filter users-filter-search">
+    <label class="form-label small mb-1" for="flt-q">Поиск</label>
+    <input class="form-control form-control-sm" id="flt-q" name="q" type="search" maxlength="100"
+           value="{{ query.q }}" placeholder="Логин, имя, e-mail или заметка" autocomplete="off">
+  </div>
+  {{ filter_select("status", "Статус", status_options, query.status) }}
+  {{ filter_select("category", "Категория", category_options, query.category) }}
+  {{ filter_select("plan", "Тариф", plan_options, query.plan or "", extra_class="users-filter-wide") }}
+  {{ filter_select("expiry", "Срок", expiry_options, query.expiry, extra_class="users-filter-wide-phone") }}
+  {{ filter_select("sort", "Сортировка", sort_options, query.sort) }}
+  {{ filter_select("dir", "Порядок", [("asc", "Возрастание"), ("desc", "Убывание")], "desc" if query.desc else "asc") }}
+  <div class="users-filter users-filter-actions">
+    <button class="btn btn-primary btn-sm" type="submit">Применить</button>
+    {% if query.filtered %}
+    <a class="btn btn-sm users-btn-quiet" href="/users">Сбросить</a>
+    {% endif %}
+  </div>
+</form>
+
+{% if show_deleted %}
+<div class="alert alert-secondary" role="note">
+  Удалённые пользователи хранятся как архив. Их карточки недоступны, а имена не используются повторно.
+</div>
+{% endif %}
+
+{% if items %}
+<p class="text-body-secondary small mb-2">
+  Найдено: {{ total }}.{% if pages > 1 %} Показаны {{ first }}–{{ last }}.{% endif %}
+</p>
+<div class="users-table-wrap">
+  <table class="table table-hover align-middle users-table">
+    <thead>
+      <tr>
+        <th scope="col">
+          Пользователь
+          <span class="users-sort-pair">
+            <a href="{{ sort_links.username.href }}">логин{% if sort_links.username.arrow %} {{ sort_links.username.arrow }}{% endif %}</a> /
+            <a href="{{ sort_links.name.href }}">имя{% if sort_links.name.arrow %} {{ sort_links.name.arrow }}{% endif %}</a>
+          </span>
+        </th>
+        <th scope="col" aria-sort="{{ sort_links.plan.aria }}">
+          <a href="{{ sort_links.plan.href }}">Тариф{% if sort_links.plan.arrow %} {{ sort_links.plan.arrow }}{% endif %}</a>
+        </th>
+        <th scope="col" aria-sort="{{ sort_links.expiry.aria }}">
+          <a href="{{ sort_links.expiry.href }}">Срок{% if sort_links.expiry.arrow %} {{ sort_links.expiry.arrow }}{% endif %}</a>
+        </th>
+        <th scope="col">Статус</th>
+        <th scope="col" class="users-col-extra">Категория</th>
+        <th scope="col" class="users-col-extra" aria-sort="{{ sort_links.created.aria }}">
+          <a href="{{ sort_links.created.href }}">Создан{% if sort_links.created.arrow %} {{ sort_links.created.arrow }}{% endif %}</a>
+        </th>
+        <th scope="col" class="users-th-devices users-col-extra" title="В этом списке колонка не заполняется: устройства смотрите в разделе «Устройства» и на карточке пользователя">
+          Устройств сейчас
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr{% if item.deleted %} class="users-row-deleted"{% endif %}>
+        <td data-label="Пользователь" class="users-cell-name">
+          {% if item.deleted %}
+          <span class="users-name">{{ item.display_name }}</span>
+          {% else %}
+          <a class="users-name" href="/users/{{ item.id }}">{{ item.display_name }}</a>
+          {% endif %}
+          <div class="users-login mono">{{ item.username }}{% if item.telegram_title %} <span class="users-tg" title="{{ item.telegram_title }}" role="img" aria-label="{{ item.telegram_title }}">TG</span>{% endif %}</div>
+          {% if item.category %}<div class="users-category-inline small text-body-secondary">{{ item.category }}</div>{% endif %}
+        </td>
+        <td data-label="Тариф" class="users-cell-plan">
+          <div class="users-cell-body">
+            {{ item.plan_name }}
+            <div class="small text-body-secondary">{{ item.devices_text }}</div>
+          </div>
+        </td>
+        <td data-label="Срок">
+          <span class="users-expiry-cell">
+            {% if item.expiry.date_text %}<span class="nowrap">{{ item.expiry.date_text }}</span>{% endif %}
+            {{ expiry_badge(item.expiry) }}
+          </span>
+        </td>
+        <td data-label="Статус">{{ status_badge(item.status_key) }}</td>
+        <td data-label="Категория" class="users-col-extra">{{ item.category or "—" }}</td>
+        <td data-label="Создан" class="users-col-extra nowrap">{{ item.created_text }}</td>
+        <td data-label="Устройств сейчас" class="users-col-extra text-body-secondary">—</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="text-body-secondary small users-devices-note">
+  «Устройств сейчас»: в этом списке колонка не заполняется, числа смотрите в разделе <a href="/devices">«Устройства»</a> и на карточке пользователя.
+</p>
+{{ pagination(request, page, pages) }}
+{% else %}
+<div class="users-empty">
+  {% if query.filtered %}
+  <p class="mb-2">По вашему запросу никого не найдено.</p>
+  <a class="btn btn-sm users-btn-quiet" href="/users">Сбросить фильтры</a>
+  {% else %}
+  <p class="mb-2">Пока нет ни одного пользователя.</p>
+  <a class="btn btn-primary btn-sm" href="/users/new">Добавить первого пользователя</a>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

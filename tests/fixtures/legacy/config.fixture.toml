@@ -1,0 +1,58 @@
+# SYNTHETIC legacy config.toml for the importer tests. Passwords, hashes and keys are
+# obviously fake placeholders.
+[admin]
+username = "admin"
+password_plain = ""
+password_hash = "$2b$12$FIXTUREFIXTUREFIXTUREFIXTUREFIXTUREFIXTUREFIXTUREFIXTURE"
+
+[app]
+secret_key = "fixture-session-key-not-real"
+url_prefix = "/admin"
+host = "127.0.0.1"
+port = 7711
+cookie_secure = true
+panel_url = "https://panel.example.com/admin"
+
+[telemt]
+config_path = "/etc/telemt.toml"
+service_name = "telemt"
+api_url = "http://127.0.0.1:9091"
+secondary_host = "reserve.example.net"
+
+[smtp]
+host = "smtp.example.com"
+port = 587
+user = "notifier@example.com"
+app_password = "fixture-smtp-password"
+from_name = "Proxy Admin"
+admin_email = "admin@example.com"
+
+[notify]
+check_hour = 9
+
+# not part of the v1 format: reported by name, never imported
+[ssh]
+host = "reserve.example.net"
+user = "telemt-access-export"
+key_path = "/root/.ssh/fixture_key"
+
+[[links]]
+label = "primary - direct"
+server = "203.0.113.10"
+domain = "a.example.com"
+
+[[links]]
+label = "primary - via front"
+server = "203.0.113.20"
+domain = "a.example.com"
+
+[[links]]
+label = "reserve - direct"
+server = "198.51.100.10"
+domain = "b.example.com"
+
+[[links]]
+label = "reserve - via front"
+server = "198.51.100.20"
+domain = "c.example.com"
+port = 8443

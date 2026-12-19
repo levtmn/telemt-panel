@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% from "entry_points/_parts.html" import observe_banner, kind_badge, yes_no, node_status_badge, hostport, ru_badge %}
+{% block title %}Точки входа и зеркала{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+  <h1 class="h3 mb-0">Точки входа и зеркала</h1>
+  {% if not no_nodes %}<a class="btn btn-primary" href="/entry-points/new">Добавить точку входа</a>{% endif %}
+</div>
+{{ observe_banner(observe_text) }}
+<p class="text-body-secondary cat-lead">
+  Точка входа — адрес из ссылки пользователя: прямой адрес сервера или зеркало (внешний хост,
+  который пробрасывает подключения на сервер по PROXY protocol). Панель не разворачивает зеркала,
+  а только знает о них: для ссылок и проверок.
+</p>
+
+{% if no_nodes %}
+<div class="alert alert-info" role="status">
+  Пока нет ни одного сервера. Сначала <a href="/servers/new">добавьте сервер</a>, затем его точки входа.
+</div>
+{% endif %}
+
+{% if retired_count or show_retired %}
+<p class="small mb-3">
+  {% if show_retired %}
+  <a href="{{ url_with(request, retired=None) }}">Скрыть выведенные</a>
+  {% else %}
+  <a href="{{ url_with(request, retired=1) }}">Показать выведенные ({{ retired_count }})</a>
+  {% endif %}
+</p>
+{% endif %}
+
+{% for group in groups %}
+<section class="card cat-group mb-4" aria-labelledby="node-{{ group.node_id }}">
+  <div class="card-header cat-group-head">
+    <h2 class="h6 mb-0" id="node-{{ group.node_id }}">
+      <a href="/servers/{{ group.node_id }}">{{ group.node_name }}</a>
+    </h2>
+    {{ node_status_badge(group.node_status) }}
+    {% if group.node_status != "removed" %}
+    <a class="btn btn-sm cat-btn-quiet ms-md-auto" href="/entry-points/new?node={{ group.node_id }}">Добавить</a>
+    {% endif %}
+  </div>
+  {% if group.entries %}
+  <div class="cat-table-wrap">
+    <table class="table table-hover align-middle cat-table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Порядок</th>
+          <th scope="col">Название</th>
+          <th scope="col">Тип</th>
+          <th scope="col">Адрес</th>
+          <th scope="col">SNI-домен</th>
+          <th scope="col">В ссылках</th>
+          <th scope="col">Проверка</th>
+          <th scope="col"><span class="visually-hidden">Действия</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in group.entries %}
+        <tr id="ep-{{ e.id }}"{% if e.retired_text %} class="cat-row-muted"{% endif %}>
+          <td class="cat-cell-order" data-label="Порядок">
+            {% if e.retired_text %}
+            <span class="text-body-secondary">—</span>
+            {% else %}
+            <div class="cat-arrows">
+              {% for dir, arrow, title, enabled in (("up", "↑", "Выше", e.can_up), ("down", "↓", "Ниже", e.can_down)) %}
+              <form method="post" action="/entry-points/reorder">
+                {{ csrf_input(csrf_token) }}
+                <input type="hidden" name="id" value="{{ e.id }}">
+                <input type="hidden" name="direction" value="{{ dir }}">
+                {% if show_retired %}<input type="hidden" name="retired" value="1">{% endif %}
+                <button class="btn btn-sm cat-btn-quiet cat-arrow" type="submit" title="{{ title }}" aria-label="{{ title }}: {{ e.label }}"{% if not enabled %} disabled{% endif %}>{{ arrow }}</button>
+              </form>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </td>
+          <td class="cat-cell-title" data-label="Название">
+            <div class="cat-title">{{ e.label }} {{ ru_badge(e.ru_blocked) }}</div>
+            {% if e.retired_text %}<div class="cat-sub">выведена {{ e.retired_text }}</div>{% endif %}
+          </td>
+          <td data-label="Тип">
+            <div class="cat-stack">
+              {{ kind_badge(e.kind) }}
+              {% if e.mirror_source_ip %}
+              <div class="cat-sub mono" title="IP-адрес, с которого зеркало подключается к серверу">с {{ e.mirror_source_ip }}</div>
+              {% endif %}
+            </div>
+          </td>
+          <td data-label="Адрес"><div class="mono cat-host">{{ hostport(e.host, e.port) }}</div>
+            {% if e.effective_backend %}<div class="cat-sub mono" title="Куда зеркало подключается на сервере">→ {{ hostport(e.effective_backend[0], e.effective_backend[1]) }}{% if not (e.backend_host or e.backend_port) %} (по умолчанию){% endif %}</div>{% endif %}</td>
+          <td data-label="SNI-домен"><div class="mono cat-host cat-host-narrow">{{ e.tls_domain }}</div></td>
+          <td data-label="В ссылках">{{ yes_no(e.in_links) }}</td>
+          <td data-label="Проверка">{{ yes_no(e.probe_enabled) }}</td>
+          <td class="cat-cell-actions" data-label="">
+            {% if not e.retired_text %}
+            <a class="btn btn-sm cat-btn-quiet" href="/entry-points/{{ e.id }}/edit">Изменить</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card-body text-body-secondary">У этого сервера пока нет точек входа.</div>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if user_order %}
+<section class="card cat-group mb-4" id="user-order" aria-labelledby="user-order-title">
+  <div class="card-header"><h2 class="h6 mb-0" id="user-order-title">Порядок ссылок у пользователей</h2></div>
+  <div class="card-body pb-2">
+    <p class="text-body-secondary small mb-2">
+      Так пользователи видят ссылки (карточка пользователя, бот «Адреса прокси», письма): сначала обычные,
+      затем отмеченные «не для РФ». Стрелки меняют местами соседние ссылки одной группы, даже если они
+      на разных серверах.
+    </p>
+  </div>
+  <ol class="list-group list-group-flush cat-user-order">
+    {% for u in user_order %}
+    <li class="list-group-item d-flex flex-wrap align-items-center gap-2" id="uo-{{ u.id }}">
+      <span class="text-body-secondary">{{ u.position }}.</span>
+      <span class="cat-title">{{ u.label }}</span>
+      <span class="text-body-secondary mono small">{{ hostport(u.host, u.port) }} · {{ u.node_name }}</span>
+      {{ ru_badge(u.ru_blocked) }}
+      <span class="cat-arrows ms-auto">
+        {% for dir, arrow, title, enabled in (("up", "↑", "Выше", u.can_up), ("down", "↓", "Ниже", u.can_down)) %}
+        <form method="post" action="/entry-points/reorder">
+          {{ csrf_input(csrf_token) }}
+          <input type="hidden" name="id" value="{{ u.id }}">
+          <input type="hidden" name="direction" value="{{ dir }}">
+          <input type="hidden" name="scope" value="global">
+          {% if show_retired %}<input type="hidden" name="retired" value="1">{% endif %}
+          <button class="btn btn-sm cat-btn-quiet cat-arrow" type="submit" title="{{ title }}" aria-label="{{ title }} у пользователей: {{ u.label }}"{% if not enabled %} disabled{% endif %}>{{ arrow }}</button>
+        </form>
+        {% endfor %}
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+<section class="card mt-4" aria-labelledby="preview-title">
+  <div class="card-header"><h2 class="h6 mb-0" id="preview-title">Как выглядят ссылки</h2></div>
+  <div class="card-body">
+    <div class="alert alert-secondary cat-sample-note" role="note">
+      Это пример. Вместо секрета пользователя подставлен условный ключ
+      <code class="mono">{{ sample_secret }}</code>. Настоящие ссылки видны только в карточке пользователя.
+    </div>
+    <p class="text-body-secondary small">
+      В ссылки попадают точки входа, у которых включено «В ссылках», которые не выведены из работы и
+      чей сервер не удалён. Порядок такой же, как у пользователей: отмеченные «не для РФ» идут последними.
+    </p>
+    {% if preview_error %}
+    <div class="alert alert-danger" role="alert">Не удалось построить пример: в данных есть некорректная точка входа. Подробности записаны в журнал.</div>
+    {% elif samples %}
+    <ol class="cat-links">
+      {% for s in samples %}
+      <li>
+        <div class="cat-title">{{ s.label }} <span class="text-body-secondary mono">({{ hostport(s.host, s.port) }})</span> {{ ru_badge(s.ru_blocked) }}</div>
+        <code class="mono break-all cat-sample-url">{{ s.url }}</code>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="mb-0 text-body-secondary">Пока ни одна точка входа не попадает в ссылки: пользователи не получат ни одной ссылки.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

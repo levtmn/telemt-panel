@@ -1,0 +1,9 @@
+{"ts": "2025-11-29T09:00:03Z", "user": "erin", "email": "erin@example.com", "type": "1day_user", "status": "sent"}
+{"ts": "2025-11-29T09:00:04Z", "user": "erin", "email": "admin@example.com", "type": "1day_admin", "status": "sent"}
+{"ts": "2025-12-01T09:00:02Z", "user": "erin", "email": "erin@example.com", "type": "expired_user", "status": "sent"}
+{"ts": "2025-12-01T09:00:03Z", "user": "erin", "email": "admin@example.com", "type": "expired_admin", "status": "error", "error": "SMTP server unreachable"}
+{"ts": "2026-02-10T12:00:00Z", "user": "alice", "email": "alice@example.com", "type": "renewed", "status": "sent"}
+{"ts": "2026-02-11T12:00:00Z", "user": "ghost", "email": "ghost@example.com", "type": "renewed", "status": "sent"}
+
+this line is not json
+["a", "list", "not", "an", "object"]

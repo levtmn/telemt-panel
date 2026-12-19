@@ -1,0 +1,3 @@
+# /etc/sudoers.d/mtpanel   (mode 0440; check with: visudo -c -f /etc/sudoers.d/mtpanel)
+Defaults!/usr/local/sbin/mtpanel-node env_keep += "SSH_ORIGINAL_COMMAND"
+mtpanel ALL=(root) NOPASSWD: /usr/local/sbin/mtpanel-node --ssh

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="card status-card">
+  <div class="card-body">
+    <h1 class="h4">{{ code }}. {{ title }}</h1>
+    <p class="mb-3">{{ message }}</p>
+    {% if request_id %}
+    <p class="text-body-secondary small">Код ошибки: <code>{{ request_id }}</code></p>
+    {% endif %}
+    <a class="btn btn-primary" href="/">На главную</a>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,92 @@
+/* Styles of the template editor and the reminder rules screens (CSP: style-src 'self', so only
+   classes from this file). Colours come from Bootstrap's variables, which carry both themes. */
+
+.mt-card {
+  max-width: 56rem;
+}
+
+.mt-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  min-height: 12rem;
+  tab-size: 2;
+}
+
+.mt-summary {
+  cursor: pointer;
+}
+
+.mt-preview-label {
+  color: var(--bs-secondary-color);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.2rem;
+}
+
+.mt-preview-subject {
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.mt-preview-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-body-color);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.375rem;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+
+.mt-default {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.mt-vars dt {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.mt-vars dt:first-child {
+  margin-top: 0;
+}
+
+.mt-vars dd {
+  margin: 0 0 0 0.75rem;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+}
+
+.mt-vars code,
+.mt-form-hint code {
+  color: var(--bs-body-color);
+  background: var(--bs-tertiary-bg);
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+/* reminder rules */
+.mt-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.mt-warning {
+  max-width: 56rem;
+}
+
+.mt-targets {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  columns: 2 14rem;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,48 @@
+# Example links file for `mtpanel import legacy --links-file legacy-links.toml ...`.
+#
+# It lists the links the OLD panel hands out (it builds them from a list in its code, there is no
+# [[links]] in its config). One [[links]] table per link, in the order users see them. No secrets
+# belong here. All values below are fake (documentation ranges and a private tunnel address):
+# replace them with the real ones, and register the nodes in the panel first.
+#
+# Fields:
+#   label             text shown in the panel (at most 64 characters)
+#   host, port        what the client connects to (IP or host name; port defaults to 443)
+#   tls_domain        the fake-TLS domain of the link
+#   node              name of an existing panel node that serves this link
+#   kind              "direct" (the node's own address) or "mirror" (a front: an haproxy host that
+#                     forwards to the node over a tunnel with PROXY protocol)
+#   mirror_source_ip  mirrors only, required: the address the front connects from
+#   backend_host,     mirrors only, optional: where the front forwards to (the node's tunnel
+#   backend_port      address; it must lie inside [net] awg_subnets of mtpanel.toml)
+#   sort_order        optional; default is the position in this file times 10
+#   in_links          optional, default true; false registers the entry point but hides it
+#   ru_blocked        optional, default false; true marks the link "not for Russia" (it is blocked
+#                     there): users see it after the other links, under the note "Могут не работать
+#                     из России:". Nothing probes from inside Russia yet, so this is your decision.
+#                     The mark never changes a link, only the order users get. Like every field here
+#                     the file wins: a sync without the key clears a mark set in the panel.
+
+# A direct link: users connect to the node itself. Direct links are blocked inside Russia, so it
+# is marked and shown last.
+[[links]]
+label = "Node A (direct)"
+host = "192.0.2.10"
+port = 443
+tls_domain = "www.example.com"
+node = "node-a"
+kind = "direct"
+ru_blocked = true
+
+# A front: users connect to the haproxy host 198.51.100.20; it forwards over the tunnel to
+# node A at 10.99.3.1:8444 and connects from 203.0.113.30.
+[[links]]
+label = "Front 1 (to node A)"
+host = "198.51.100.20"
+port = 443
+tls_domain = "www.example.com"
+node = "node-a"
+kind = "mirror"
+mirror_source_ip = "203.0.113.30"
+backend_host = "10.99.3.1"
+backend_port = 8444

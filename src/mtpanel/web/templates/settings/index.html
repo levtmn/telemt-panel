@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% block title %}Настройки{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-2">Настройки</h1>
+<p class="text-body-secondary">
+  Здесь показана текущая конфигурация панели. Менять её через веб-интерфейс пока нельзя:
+  значения берутся из файла <span class="mono">{{ config_file }}</span> на сервере панели.
+</p>
+
+{% if safe_mode %}
+<div class="alert alert-danger" role="alert">
+  <strong>Включён безопасный режим после восстановления.</strong>
+  Панель не отправляет изменения на ноды. Подробности ниже, в разделе «Безопасный режим».
+</div>
+{% endif %}
+
+<div class="sys-columns">
+  <section class="card sys-panel" aria-labelledby="h-env">
+    <div class="card-header"><h2 id="h-env">Окружение</h2></div>
+    <div class="card-body">
+      <dl class="sys-dl mb-0">
+        <dt>Среда</dt>
+        <dd><span class="badge text-bg-{{ env_tone }}">{{ env_label }}</span> <span class="mono sys-muted">{{ env_key }}</span></dd>
+        <dt>Адрес панели</dt>
+        <dd class="mono">{{ base_url }}</dd>
+        <dt>Cookie сессии</dt>
+        <dd>{% if secure_cookies %}защищённые (только https){% else %}обычные (http, только для разработки){% endif %}</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="card sys-panel" aria-labelledby="h-access">
+    <div class="card-header"><h2 id="h-access">Доступ</h2></div>
+    <div class="card-body">
+      <dl class="sys-dl mb-3">
+        <dt>Разрешённые адреса администратора</dt>
+        <dd>
+          {% if allowed_ips %}
+          <ul class="sys-ip-list">
+            {% for ip in allowed_ips %}<li class="mono">{{ ip }}</li>{% endfor %}
+          </ul>
+          {% else %}
+          <span class="sys-muted">Список пуст: доступ закрыт для всех адресов.</span>
+          {% endif %}
+        </dd>
+        <dt>Ваш адрес сейчас</dt>
+        <dd class="mono">{{ admin_ip }}</dd>
+      </dl>
+      <p class="small sys-muted mb-0">
+        Список меняется только в файле <span class="mono">{{ config_file }}</span> командой
+        <span class="mono sys-command">{{ egress_command }}</span> на сервере панели (команда
+        появится на этапе эксплуатации; до тех пор файл правят вручную). Изменения вступают в силу
+        после перезапуска панели. Из веб-интерфейса список изменить нельзя.
+      </p>
+    </div>
+  </section>
+
+  <section class="card sys-panel" aria-labelledby="h-sessions">
+    <div class="card-header"><h2 id="h-sessions">Сессии и вход</h2></div>
+    <div class="card-body">
+      <dl class="sys-dl mb-0">
+        {% for label, value in session_rows %}
+        <dt>{{ label }}</dt>
+        <dd>{{ value }}</dd>
+        {% endfor %}
+      </dl>
+    </div>
+  </section>
+
+  <section class="card sys-panel" aria-labelledby="h-backups">
+    <div class="card-header">
+      <h2 id="h-backups">Резервные копии</h2>
+      <a class="small" href="/backups">Журнал копий</a>
+    </div>
+    <div class="card-body">
+      <dl class="sys-dl mb-0">
+        <dt>Получателей шифрования (age)</dt>
+        <dd>
+          {{ backup_recipients }}
+          {% if not backup_recipients %}<span class="badge text-bg-warning">не задано</span>{% endif %}
+        </dd>
+        <dt>Ежедневные копии</dt>
+        <dd>хранятся {{ backup_keep_days|count_ru("день", "дня", "дней") }}</dd>
+        <dt>Почасовые копии</dt>
+        <dd>последние {{ backup_hourly_keep }}</dd>
+        <dt>Хранилище GCS (bucket)</dt>
+        <dd>{% if gcs_bucket %}<span class="mono">{{ gcs_bucket }}</span>{% else %}<span class="sys-muted">не задано</span>{% endif %}</dd>
+      </dl>
+      {% if not backup_recipients %}
+      <p class="small sys-muted mt-3 mb-0">
+        Без получателей шифрования почасовые и ежедневные копии не создаются: незашифрованными
+        они не пишутся, а в журнале копий появляется запись об ошибке.
+      </p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card sys-panel" id="safe-mode" aria-labelledby="h-safe">
+    <div class="card-header"><h2 id="h-safe">Безопасный режим</h2></div>
+    <div class="card-body">
+      {% if safe_mode %}
+      <p class="mb-2"><span class="badge text-bg-danger">Включён</span></p>
+      <dl class="sys-dl mb-3">
+        <dt>Включён</dt>
+        <dd>{{ safe_mode_entered_at|dt_msk }}</dd>
+        <dt>Источник</dt>
+        <dd class="mono">{{ safe_mode.source }}</dd>
+        <dt>Копия сделана</dt>
+        <dd>{{ safe_mode.backup_taken_at|dt_msk }}</dd>
+      </dl>
+      <p class="small mb-1">
+        Режим включается при восстановлении из копии: восстановленные данные могут отличаться от
+        того, что есть на нодах, поэтому панель ничего на ноды не отправляет. Выключить его можно
+        только вручную на сервере панели, после сверки данных с нодами:
+      </p>
+      <p class="mb-1"><span class="mono sys-command">{{ safe_mode_command }}</span></p>
+      <p class="small sys-muted mb-0">Из веб-интерфейса режим не выключается.</p>
+      {% else %}
+      <p class="mb-2"><span class="badge text-bg-success">Выключен</span></p>
+      <p class="small sys-muted mb-0">
+        Режим включается сам при восстановлении из резервной копии. Выйти из него можно только
+        на сервере панели командой <span class="mono sys-command">{{ safe_mode_command }}</span>.
+      </p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card sys-panel" aria-labelledby="h-admin">
+    <div class="card-header"><h2 id="h-admin">Администратор</h2></div>
+    <div class="card-body">
+      <dl class="sys-dl mb-3">
+        <dt>Имя</dt>
+        <dd class="mono">{{ account.username }}</dd>
+        <dt>Последний вход</dt>
+        <dd>{{ account.last_login_at|dt_msk }}{% if account.last_login_ip %} <span class="sys-muted">с адреса</span> <span class="mono">{{ account.last_login_ip }}</span>{% endif %}</dd>
+        <dt>Пароль изменён</dt>
+        <dd>{{ account.password_changed_at|dt_msk }}</dd>
+        <dt>Активные сессии</dt>
+        <dd>{{ account.active_sessions }}</dd>
+      </dl>
+      <p><a class="btn btn-outline-secondary btn-sm sys-quiet-btn" href="/account/password">Сменить пароль</a></p>
+
+      <hr>
+      <h3 class="h6">Выйти на всех устройствах</h3>
+      <p class="small sys-muted">
+        Завершает все сессии администратора, включая эту. После этого понадобится войти заново.
+      </p>
+      <form method="post" action="/settings/logout-all" id="logout-all-form">
+        {{ csrf_input(csrf_token) }}
+        <div class="form-check mb-3">
+          <input class="form-check-input{% if errors.confirm %} is-invalid{% endif %}" type="checkbox" id="f-confirm" name="confirm" value="1" required{% if errors.confirm %} aria-invalid="true" aria-describedby="e-confirm"{% endif %}>
+          <label class="form-check-label" for="f-confirm">Завершить все сессии, включая текущую</label>
+          {% if errors.confirm %}<div class="invalid-feedback" id="e-confirm">{{ errors.confirm }}</div>{% endif %}
+        </div>
+        <button class="btn btn-danger btn-sm" type="submit">Выйти на всех устройствах</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="card sys-panel" aria-labelledby="h-notify">
+    <div class="card-header"><h2 id="h-notify">Уведомления</h2></div>
+    <div class="card-body">
+      <p class="mb-0 sys-muted">
+        Каналы уведомлений (почта и Telegram) настраиваются на экране
+        <a href="/notifications/channels">«Каналы»</a>; журнал отправок, повторы и тестовые сообщения
+        находятся в разделе <a href="/notifications">«Уведомления»</a>.
+      </p>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,72 @@
+# Site block for the host's EXISTING Caddy (colocated profile). The panel does not install or
+# edit Caddy: hand this to whoever owns it (on control: network-agent / ops-agent).
+# The panel listens on a unix socket only (no TCP port).
+#
+# TWO VARIANTS. Use B when the panel has a host name of its own (the control setup: base_url =
+# "https://panel.example.com", Caddy listener 127.0.0.1:8446 with proxy_protocol).
+# Variant A is the generic alternative for a host name shared with other sites, with the panel
+# under a random path prefix.
+#
+#   @@PANEL_HOST@@    the host name (control: panel.example.com)
+#   @@PANEL_PREFIX@@  variant A only: the path prefix, e.g. /x7k2mw9q (no trailing slash). It must
+#                     equal the path of base_url in /etc/mtpanel/mtpanel.toml
+#                     (base_url = "https://@@PANEL_HOST@@@@PANEL_PREFIX@@"). The panel strips and
+#                     adds the prefix itself: pass the path through UNCHANGED (use `handle`,
+#                     never `handle_path` or `uri strip_prefix`).
+#   @@ALLOWED_IPS@@   the client addresses allowed, space separated (e.g. the OpenVPN egress and
+#                     the other admin hosts). The same list goes into [access] allowed_admin_ips.
+#
+# REAL CLIENT ADDRESS (needed on control). The app accepts a request only when
+# X-Forwarded-For holds exactly ONE address and it is in allowed_admin_ips: a missing or
+# multi-valued header gets 400, any other address 404. Behind haproxy in TCP mode Caddy sees the
+# peer 127.0.0.1, so `remote_ip` and {remote_host} are useless until haproxy tells Caddy the
+# client address. The standard way:
+#   haproxy:  server caddy_panel 127.0.0.1:8446 send-proxy-v2
+#   Caddy global options:
+#     servers 127.0.0.1:8446 {
+#       listener_wrappers {
+#         proxy_protocol {
+#           allow 127.0.0.1/32
+#         }
+#         tls
+#       }
+#     }
+# On a listener of its own (8446, only this site) the other sites are not affected; on a shared
+# listener every site starts seeing real client addresses, so that is the Caddy/haproxy owner's
+# decision. Do NOT work around it by allowing 127.0.0.1 in the panel:
+# that would open the panel to everyone who can reach haproxy.
+# Verify before going live: from an allowed address `curl -s https://HOST[/PREFIX]/healthz`
+# answers 200; from any other address the connection is aborted (or 404).
+
+# --- Variant A (generic, not the control setup): a path prefix on a shared host name -------------
+# (add inside the existing site block)
+# @@PANEL_HOST@@ {
+#	...existing handlers of the site...
+	@mtpanel path @@PANEL_PREFIX@@ @@PANEL_PREFIX@@/*
+	handle @mtpanel {
+		@mtpanel_deny not remote_ip @@ALLOWED_IPS@@
+		abort @mtpanel_deny
+		request_body {
+			max_size 12MB
+		}
+		reverse_proxy unix//run/mtpanel-web/web.sock {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+# }
+
+# --- Variant B: a host name of its own ----------------------------------------------------------
+# @@PANEL_HOST@@ {
+#	@deny not remote_ip @@ALLOWED_IPS@@
+#	abort @deny
+#	header {
+#		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+#		-Server
+#	}
+#	request_body {
+#		max_size 12MB
+#	}
+#	reverse_proxy unix//run/mtpanel-web/web.sock {
+#		header_up X-Forwarded-For {remote_host}
+#	}
+# }

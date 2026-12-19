@@ -1,0 +1,658 @@
+/* Styles of the operations screens: the live blocks of the Overview, node health on the server
+   card, Alerts and the observe-mode report.
+   Bootstrap's variables (--bs-*) carry the light and dark palettes, so no page colour is
+   hard-coded here (dark mode follows data-bs-theme, set by theme.js). CSP is style-src 'self': no
+   inline styles; bar widths are SVG attributes, everything else is a class from this file. */
+
+/* --- tones ----------------------------------------------------------------------------------- */
+.ops-tone-warning {
+  color: var(--bs-warning-text-emphasis);
+  font-weight: 600;
+}
+
+.ops-tone-danger {
+  color: var(--bs-danger-text-emphasis);
+  font-weight: 600;
+}
+
+.ops-muted {
+  color: var(--bs-secondary-color);
+}
+
+.ops-small {
+  font-size: 0.85rem;
+}
+
+.ops-nowrap {
+  white-space: nowrap;
+}
+
+.ops-wrap {
+  overflow-wrap: anywhere;
+}
+
+.ops-badge-outline {
+  color: var(--bs-body-color);
+  background: transparent;
+  border: 1px solid var(--bs-border-color);
+  font-weight: 500;
+}
+
+/* --- the live area of the Overview ------------------------------------------------------------ */
+.ops-live {
+  margin-bottom: 1rem;
+}
+
+.ops-banner {
+  margin-bottom: 1rem;
+}
+
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.ops-panel > .card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  background: var(--bs-tertiary-bg);
+}
+
+.ops-panel > .card-header h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  /* a long server name without spaces must wrap, not widen the page */
+  overflow-wrap: anywhere;
+}
+
+.ops-panel > .card-header a:not(.btn) {
+  /* the default link blue is 4.27:1 on the tertiary header background; the hover colour passes AA */
+  color: var(--bs-link-hover-color);
+}
+
+.ops-panel .card-body {
+  min-width: 0;
+}
+
+.ops-age {
+  color: var(--bs-secondary-color);
+  font-size: 0.85rem;
+}
+
+.ops-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.ops-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  background: var(--bs-tertiary-bg);
+  min-width: 0;
+}
+
+.ops-tile-num {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-tile-label {
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color);
+  overflow-wrap: anywhere;
+}
+
+.ops-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.ops-list > li:first-child {
+  border-top: 0;
+}
+
+.ops-item-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ops-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--bs-secondary-color);
+}
+
+.ops-note-warn {
+  margin: 0.5rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.375rem;
+  font-size: 0.85rem;
+  color: var(--bs-warning-text-emphasis);
+  background: var(--bs-warning-bg-subtle);
+  border: 1px solid var(--bs-warning-border-subtle);
+}
+
+.ops-empty {
+  padding: 0.75rem 0;
+  color: var(--bs-secondary-color);
+}
+
+.ops-severity-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.ops-severity-row a {
+  text-decoration: none;
+}
+
+.ops-severity-row a:hover,
+.ops-severity-row a:focus-visible {
+  text-decoration: underline;
+}
+
+.ops-link-row {
+  margin-top: 0.6rem;
+  font-size: 0.9rem;
+}
+
+/* a small table inside a panel (top devices) */
+.ops-mini {
+  width: 100%;
+  font-size: 0.9rem;
+  border-collapse: collapse;
+}
+
+.ops-mini th {
+  padding: 0 0.4rem 0.3rem 0;
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ops-mini td {
+  padding: 0.3rem 0.4rem 0.3rem 0;
+  border-top: 1px solid var(--bs-border-color);
+  vertical-align: top;
+}
+
+.ops-mini .ops-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- node cards ------------------------------------------------------------------------------- */
+.ops-node-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 0.75rem;
+}
+
+.ops-node {
+  min-width: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--bs-border-color);
+  border-left-width: 4px;
+  border-radius: 0.5rem;
+  background: var(--bs-body-bg);
+}
+
+.ops-node-ok { border-left-color: var(--bs-success); }
+.ops-node-warning { border-left-color: var(--bs-warning); }
+.ops-node-danger { border-left-color: var(--bs-danger); }
+.ops-node-idle { border-left-color: var(--bs-secondary); }
+
+.ops-node-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.ops-node-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ops-facts {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, 9rem) minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+/* the server card has longer captions ("Работает без перезапуска") */
+.ops-facts-wide {
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+}
+
+@media (max-width: 575.98px) {
+  .ops-facts-wide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .ops-facts-wide dt {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+  }
+}
+
+.ops-facts dt {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.ops-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* the "online now" body is a size container: when its room is narrow (three panels side by side,
+   a phone) the tiles become rows ("32 пользователя") instead of squeezing a long word */
+.ops-online {
+  container: ops-online / inline-size;
+}
+
+@container ops-online (max-width: 24rem) {
+  .ops-tiles {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+  }
+
+  .ops-tile {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.6rem;
+  }
+
+  .ops-tile-num {
+    min-width: 2.6rem;
+    font-size: 1.35rem;
+  }
+
+  .ops-tile-label {
+    font-size: 0.9rem;
+  }
+}
+
+/* --- bars (availability, traffic): an SVG whose widths are attributes ----------------------- */
+.ops-bar {
+  display: block;
+  width: 5.5rem;
+  height: 0.55rem;
+  border-radius: 0.3rem;
+  overflow: hidden;
+}
+
+.ops-bar-bg {
+  fill: var(--bs-secondary-bg);
+}
+
+.ops-bar-ok { fill: var(--bs-success); }
+.ops-bar-warning { fill: var(--bs-warning); }
+.ops-bar-danger { fill: var(--bs-danger); }
+.ops-bar-neutral { fill: var(--bs-primary); }
+
+.ops-bar-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+/* --- tables (availability, alert history, observe classes) ----------------------------------- */
+.ops-table-wrap {
+  overflow-x: auto;
+}
+
+.ops-table {
+  margin-bottom: 0;
+  font-size: 0.92rem;
+}
+
+.ops-table th {
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.85rem;
+  vertical-align: bottom;
+}
+
+.ops-table td {
+  vertical-align: middle;
+  overflow-wrap: break-word;
+}
+
+.ops-table .ops-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-row-today > td {
+  background: var(--bs-tertiary-bg);
+}
+
+.ops-row-quiet > td {
+  color: var(--bs-secondary-color);
+}
+
+@media (max-width: 767.98px) {
+  .ops-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .ops-table,
+  .ops-table tbody,
+  .ops-table tr,
+  .ops-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .ops-table tr {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+    background: var(--bs-body-bg);
+  }
+
+  .ops-table > :not(caption) > * > * {
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .ops-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.28rem 0;
+    border: 0;
+    text-align: right;
+  }
+
+  .ops-table td::before {
+    content: attr(data-label);
+    flex: 0 1 38%;
+    min-width: 0;
+    text-align: left;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+  }
+
+  .ops-table td.ops-cell-title {
+    display: block;
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.2rem;
+    border-bottom: 1px solid var(--bs-border-color);
+    text-align: left;
+  }
+
+  .ops-table td.ops-cell-title::before {
+    content: none;
+  }
+
+  .ops-table td.ops-cell-text {
+    display: block;
+    text-align: left;
+  }
+
+  .ops-table td.ops-cell-text::before {
+    display: block;
+    margin-bottom: 0.1rem;
+  }
+
+  .ops-table .ops-num {
+    text-align: right;
+  }
+
+  .ops-table-wrap {
+    overflow-x: visible;
+  }
+
+  .ops-row-today {
+    border-color: var(--bs-primary-border-subtle);
+  }
+}
+
+/* --- alerts ------------------------------------------------------------------------------------ */
+.ops-alert-card {
+  margin-bottom: 0.75rem;
+  border-left-width: 4px;
+  border-left-style: solid;
+}
+
+.ops-sev-critical { border-left-color: var(--bs-danger); }
+.ops-sev-warning { border-left-color: var(--bs-warning); }
+.ops-sev-info { border-left-color: var(--bs-info); }
+
+.ops-alert-card.ops-alert-muted {
+  opacity: 0.85;
+}
+
+.ops-alert-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+}
+
+.ops-alert-title {
+  margin: 0.4rem 0 0.25rem;
+  font-size: 1.02rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ops-alert-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1.25rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.88rem;
+  color: var(--bs-secondary-color);
+}
+
+.ops-alert-meta > span {
+  /* flex items do not shrink below their longest word: allow a long subject name to wrap */
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ops-alert-meta strong {
+  font-weight: 600;
+  color: var(--bs-body-color);
+}
+
+.ops-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.ops-actions form {
+  margin: 0;
+}
+
+.ops-btn-quiet {
+  --bs-btn-color: var(--bs-body-color);
+  --bs-btn-border-color: var(--bs-border-color);
+  --bs-btn-hover-color: var(--bs-body-color);
+  --bs-btn-hover-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-border-color: var(--bs-secondary-color);
+  --bs-btn-active-color: var(--bs-body-color);
+  --bs-btn-active-bg: var(--bs-tertiary-bg);
+  --bs-btn-active-border-color: var(--bs-secondary-color);
+}
+
+.ops-details {
+  margin-top: 0.4rem;
+}
+
+.ops-details > summary {
+  cursor: pointer;
+  color: var(--bs-link-color);
+  font-size: 0.85rem;
+}
+
+.ops-json {
+  max-height: 20rem;
+  margin: 0.35rem 0 0;
+  padding: 0.6rem 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.375rem;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-body-color);
+  font-size: 0.8rem;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ops-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.ops-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ops-section-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin: 1.25rem 0 0.6rem;
+}
+
+.ops-section-title h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+/* --- observe report --------------------------------------------------------------------------- */
+.ops-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--bs-border-color);
+  font-weight: 600;
+}
+
+.ops-verdict-success {
+  color: var(--bs-success-text-emphasis);
+  background: var(--bs-success-bg-subtle);
+  border-color: var(--bs-success-border-subtle);
+}
+
+.ops-verdict-danger {
+  color: var(--bs-danger-text-emphasis);
+  background: var(--bs-danger-bg-subtle);
+  border-color: var(--bs-danger-border-subtle);
+}
+
+.ops-verdict-warning {
+  color: var(--bs-warning-text-emphasis);
+  background: var(--bs-warning-bg-subtle);
+  border-color: var(--bs-warning-border-subtle);
+}
+
+.ops-verdict-secondary {
+  color: var(--bs-body-color);
+  background: var(--bs-tertiary-bg);
+}
+
+.ops-overall {
+  font-size: 1.05rem;
+  margin-bottom: 1rem;
+}
+
+.ops-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-names li {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.375rem;
+  background: var(--bs-tertiary-bg);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.ops-class-help dt {
+  margin-top: 0.75rem;
+  font-weight: 600;
+}
+
+.ops-class-help dd {
+  margin: 0.15rem 0 0;
+}
+
+.ops-class-help .ops-what {
+  display: block;
+  margin-top: 0.15rem;
+}
+
+/* a "dark" badge is the page colour on a dark theme: keep the pill visible */
+[data-bs-theme="dark"] .ops-panel .badge.text-bg-dark,
+[data-bs-theme="dark"] .ops-node .badge.text-bg-dark {
+  color: var(--bs-body-color) !important;
+  background-color: var(--bs-tertiary-bg) !important;
+  border: 1px solid var(--bs-border-color);
+}

@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pagination %}
+{% from "backups/_parts.html" import when %}
+{% block title %}Резервные копии{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-2">Резервные копии</h1>
+
+<section class="card card-body sys-howto mb-3" aria-label="Как создаются копии">
+  <p class="mb-2">
+    Копии создаёт systemd-таймер <code>mtpanel-backup.timer</code> каждый час, первая копия
+    суток считается ежедневной. Вручную: <code>mtpanel backup create</code>. Страница только
+    показывает журнал: кнопок здесь нет.
+  </p>
+  <p class="mb-0 small text-body-secondary">
+    Копии шифруются ключом age. На сервере панели хранятся последние {{ hourly_keep }} почасовых и
+    ежедневные за {{ keep_local_days|count_ru("день", "дня", "дней") }}{% if gcs_configured %}; после
+    каждой копии отдельная служба выгружает её в облачное хранилище{% endif %}. Столбец
+    «Выгружена» заполняется, когда панель начнёт учитывать выгрузку: до тех пор он пуст.
+    Проверить файл: <code>mtpanel backup verify &lt;файл&gt;</code>; восстановить:
+    <code>mtpanel backup restore &lt;файл&gt; --to &lt;база&gt;</code>. После восстановления
+    панель включает безопасный режим.
+    {% if not recipients %}
+    <strong class="text-warning-emphasis">Ключ шифрования age не задан в настройках: копии не создаются.</strong>
+    {% endif %}
+  </p>
+</section>
+
+{% if items %}
+<p class="text-body-secondary small mb-2">
+  Найдено: {{ total_text }}. Показаны {{ first_text }}–{{ last_text }}.
+</p>
+<div class="sys-table-wrap">
+  <table class="table table-hover align-middle sys-table sys-table-dense sys-table-grouped">
+    <thead>
+      <tr>
+        <th scope="col">Тип</th>
+        <th scope="col">Начата (МСК)</th>
+        <th scope="col">Закончена (МСК)</th>
+        <th scope="col">Размер</th>
+        <th scope="col">Статус</th>
+        <th scope="col">Целостность</th>
+        <th scope="col">Выгружена</th>
+      </tr>
+    </thead>
+    {% for item in items %}
+    <tbody id="backup-{{ item.id }}">
+      <tr class="sys-row-main">
+        <td class="sys-cell-title" data-label="Тип"><span class="sys-name sys-name-words">{{ item.kind_label }}</span></td>
+        <td data-label="Начата">
+          <div>
+            <div>{{ when(item.started_at) }}</div>
+            <div class="sys-sub">{{ item.age }}</div>
+          </div>
+        </td>
+        <td data-label="Закончена">{{ when(item.finished_at) }}</td>
+        <td data-label="Размер" class="nowrap">{{ item.size_bytes|bytes_ru }}</td>
+        <td data-label="Статус"><span class="badge text-bg-{{ item.status_tone }}">{{ item.status_label }}</span></td>
+        <td data-label="Целостность">
+          {% if item.integrity_ok is none %}<span class="sys-muted">—</span>
+          {% elif item.integrity_ok %}<span class="badge text-bg-success">да</span>
+          {% else %}<span class="badge text-bg-danger">нет</span>{% endif %}
+        </td>
+        <td data-label="Выгружена"{% if item.uploaded_at %} title="{{ item.uploaded_at|dt_msk }}"{% endif %}>
+          {% if item.uploaded_at %}<span class="badge text-bg-success">да</span>{% else %}<span class="sys-muted">—</span>{% endif %}
+        </td>
+      </tr>
+      {% if item.file_name or item.error %}
+      <tr class="sys-row-note">
+        <td colspan="7" data-label="">
+          {% if item.file_name %}<div class="sys-file mono">{{ item.file_name }}</div>{% endif %}
+          {% if item.error %}<div class="sys-error-text">{{ item.error }}</div>{% endif %}
+        </td>
+      </tr>
+      {% endif %}
+    </tbody>
+    {% endfor %}
+  </table>
+</div>
+<div class="mt-3">
+  {{ pagination(request, page, pages) }}
+</div>
+{% else %}
+<div class="sys-empty">
+  Резервных копий пока нет. Первую создаст таймер в ближайший час или команда
+  <code>mtpanel backup create</code>.
+</div>
+{% endif %}
+{% endblock %}

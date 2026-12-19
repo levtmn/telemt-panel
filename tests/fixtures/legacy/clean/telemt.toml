@@ -1,0 +1,21 @@
+# SYNTHETIC: only valid users (no skips).
+[access]
+user_max_tcp_conns_global_each = 0
+
+[access.users]
+alice = "00112233445566778899aabbccddeeff"
+bob = "0123456789abcdef0123456789abcdef"
+carol = "11111111111111111111111111111111"
+dave = "22222222222222222222222222222222"
+erin = "33333333333333333333333333333333"
+ivan = "77777777777777777777777777777777"
+
+[access.user_expirations]
+alice = "2026-06-30T20:59:00Z"
+bob = 2026-07-31T20:59:00Z
+carol = "2026-05-15T09:00:00Z"
+erin = "2025-11-30T20:59:00Z"
+ivan = "2026-02-28T20:59:00Z"
+
+[access.user_enabled]
+ivan = false

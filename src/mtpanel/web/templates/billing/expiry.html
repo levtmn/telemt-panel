@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input, field, textarea_field %}
+{% from "billing/_parts.html" import general_errors, check %}
+{% block title %}Изменить срок: {{ row.display_name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/users.css">
+<link rel="stylesheet" href="/static/billing.css">
+{% endblock %}
+{% block content %}
+{% set base = "/users/" ~ row.id %}
+<nav class="mb-2"><a href="{{ base }}">← {{ row.display_name }}</a></nav>
+<h1 class="h3 mb-1">Изменить срок</h1>
+<p class="text-body-secondary mb-3">
+  <span class="mono">{{ row.username }}</span> · {{ row.display_name }}.
+  Сейчас: {% if row.expires_at %}действует до {{ row.expires_at|expiry_ru }}{% else %}без срока{% endif %}{% if row.expired %}, срок истёк{% endif %}.
+</p>
+<p class="small text-body-secondary">
+  Это правка без оплаты: платёж не записывается, сообщение пользователю не отправляется.
+  Чтобы принять оплату и продлить, используйте <a href="{{ base }}/renew">«Продлить»</a>.
+</p>
+
+{% if form.general %}
+<div class="alert alert-danger" role="alert" id="action-error">
+  {% for message in form.general %}<div>{{ message }}</div>{% endfor %}
+  <a class="alert-link" href="{{ base }}">Открыть карточку пользователя</a>
+</div>
+{% elif form.errors %}
+<div class="alert alert-danger" role="alert" id="action-error">Срок не изменён. Исправьте отмеченные поля.</div>
+{% endif %}
+
+<div class="card form-card billing-form-card mb-3">
+  <div class="card-body">
+    <form method="post" action="{{ base }}/expiry/change">
+      {{ csrf_input(csrf_token) }}
+      <input type="hidden" name="prev_expires_at" value="{{ values.get('prev_expires_at', '') }}">
+      {{ field("expires_on", "Новый срок", value=values.get("expires_on", ""), type="date",
+               error=form.errors.get("expires_on"), min="2000-01-01", max="2100-12-31",
+               help="Доступ действует до 23:59 по Москве этой даты. Срок можно сдвинуть и назад.") }}
+      {{ check("no_expiry", "Бессрочно (без срока)", checked=values.get("no_expiry") == "1",
+               error=form.errors.get("no_expiry"), help="Вместо даты. Оставьте дату пустой, если отмечаете это.") }}
+      {% if confirm_needed %}
+      {{ check("confirm_past", "Дата не позже сегодняшней: доступ будет закрыт сразу, подтверждаю",
+               error=form.errors.get("confirm_past"), checked=values.get("confirm_past") == "1") }}
+      {% endif %}
+      {{ textarea_field("comment", "Комментарий (необязательно)", value=values.get("comment", ""),
+                        error=form.errors.get("comment"), rows=2, maxlength=500) }}
+      <div class="billing-actions">
+        <button class="btn btn-primary" type="submit">Сохранить срок</button>
+        <a class="btn users-btn-quiet" href="{{ base }}">Отмена</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if can_normalize %}
+<div class="card form-card billing-form-card">
+  <div class="card-header">Нормализовать до 23:59</div>
+  <div class="card-body">
+    {{ general_errors(normalize_errors) }}
+    <p>
+      Срок задан не на 23:59 (так бывает после импорта): {{ old_expiry_text }}.
+      Нормализация приведёт его к {{ normalized_text }} той же даты. Действие попадёт в историю и журнал.
+    </p>
+    <form method="post" action="{{ base }}/expiry/normalize">
+      {{ csrf_input(csrf_token) }}
+      {{ field("normalize_comment", "Комментарий (необязательно)", value="", maxlength=500) }}
+      <button class="btn btn-warning" type="submit"
+              data-confirm="Привести срок к 23:59 МСК той же даты?">Нормализовать до 23:59</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="/static/users.js" defer></script>
+{% endblock %}

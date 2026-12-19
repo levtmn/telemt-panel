@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_input %}
+{% from "servers/_parts.html" import observe_banner, node_status_badge, mode_badge, mode_note, yes_no, health as health_section, availability_table, observe as observe_section, lifecycle as lifecycle_section, mode_section, retire_section, restore_section %}
+{% from "entry_points/_parts.html" import hostport %}
+{% block title %}Сервер {{ node.name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/catalog.css">
+<link rel="stylesheet" href="/static/ops.css">
+{% endblock %}
+{% block content %}
+<nav class="mb-2"><a href="/servers">← Серверы</a></nav>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+  <h1 class="h3 mb-0 cat-heading">
+    <span>{{ node.name }}</span>
+    {{ node_status_badge(node.status) }}
+    {{ mode_badge(node.mode) }}
+  </h1>
+  {% if not removed %}<a class="btn cat-btn-quiet" href="/servers/{{ node.id }}/edit">Изменить</a>{% endif %}
+</div>
+{{ observe_banner(observe_text) }}
+{% if auth_error %}
+<div class="alert alert-danger" role="alert">
+  <strong>Ключ API не сохранён.</strong> {{ auth_error }} <a href="#api-auth">К форме ключа</a>
+</div>
+{% endif %}
+{% if removed %}
+<div class="alert alert-secondary" role="status"><strong>Выведена из эксплуатации.</strong> Карточка показана для истории; изменить её нельзя, пока сервер не возвращён в панель.</div>
+{{ restore_section(node, csrf_token) }}
+{% endif %}
+<p class="text-body-secondary cat-lead">{{ mode_note(node.mode) }}</p>
+
+{% if not removed %}
+{{ lifecycle_section(node, lifecycle, csrf_token) }}
+{% if node.status in ('active', 'error') %}{{ mode_section(node, csrf_token) }}{% endif %}
+{% if lifecycle.can_retire %}{{ retire_section(node, csrf_token) }}{% endif %}
+{% endif %}
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <section class="card h-100" aria-labelledby="facts-title">
+      <div class="card-header"><h2 class="h6 mb-0" id="facts-title">Данные сервера</h2></div>
+      <div class="card-body">
+        <dl class="cat-facts">
+          <dt>Публичный IPv4</dt><dd class="mono">{{ node.public_ipv4 }}</dd>
+          <dt>Публичный IPv6</dt><dd class="mono break-all">{{ node.public_ipv6 or "—" }}</dd>
+          <dt>Адрес AWG</dt><dd class="mono">{{ node.awg_ip }}{% if node.awg_ip == "127.0.0.1" %} (сервер самой панели){% endif %}</dd>
+          <dt>Адрес панели в туннеле</dt><dd class="mono">{{ node.panel_ip or "адрес хаба" }}</dd>
+          <dt>SNI-домен</dt><dd class="mono break-all">{{ node.tls_domain }}</dd>
+          <dt>Порт прокси</dt><dd>{{ node.listen_port }}</dd>
+          <dt>Порт зеркала</dt><dd>{{ node.mirror_listen_port }}</dd>
+          <dt>Порт API</dt><dd>{{ node.api_port }}</dd>
+          <dt>SSH</dt><dd class="mono">{{ node.ssh_user }}, порт {{ node.ssh_port }}</dd>
+          <dt>Установка telemt</dt><dd>{% if node.layout == "legacy" %}уже работал, установлен не панелью (старая схема: один файл конфигурации; после переноса и перехода в режим управления станет «по схеме панели»){% else %}по схеме панели (конфигурация с include, пользователи в отдельном файле, права записи у telemt){% endif %}</dd>
+          <dt>Версия telemt</dt><dd>{{ node.telemt_version or "—" }}</dd>
+          <dt>Последний опрос</dt>
+          <dd>{% if last_poll_at %}{{ last_poll_at|dt_msk }}{% else %}—{% endif %}</dd>
+          <dt>Добавлен</dt><dd>{{ node.created_at|dt_msk }}</dd>
+          {% if node.notes %}
+          <dt>Заметки</dt><dd class="cat-notes">{{ node.notes }}</dd>
+          {% endif %}
+        </dl>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-lg-5">
+    <section class="card h-100" aria-labelledby="auth-title" id="api-auth">
+      <div class="card-header"><h2 class="h6 mb-0" id="auth-title">Ключ API ноды</h2></div>
+      <div class="card-body">
+        <p class="mb-2">
+          Ключ API:
+          {% if node.has_api_auth %}<span class="badge text-bg-success">задан</span>{% else %}<span class="badge text-bg-warning">не задан</span>{% endif %}
+        </p>
+        {% if not node.has_api_auth %}
+        <p class="text-body-secondary small">Без ключа панель не сможет читать состояние сервера, когда опрос включится.</p>
+        {% endif %}
+        {% if node.has_api_auth_prev %}
+        <p class="text-body-secondary small">Предыдущий ключ хранится до первого успешного опроса с новым.</p>
+        {% endif %}
+        {% if not removed %}
+        <form method="post" action="/servers/{{ node.id }}/api-auth">
+          {{ csrf_input(csrf_token) }}
+          <div class="mb-3">
+            <label class="form-label" for="f-api_auth">{% if node.has_api_auth %}Новый ключ{% else %}Ключ{% endif %}</label>
+            <input class="form-control{% if auth_error %} is-invalid{% endif %}" id="f-api_auth" name="api_auth" type="password"
+                   autocomplete="off" maxlength="512" required{% if auth_error %} aria-invalid="true" aria-describedby="e-api_auth"{% endif %}>
+            {% if auth_error %}<div class="invalid-feedback" id="e-api_auth">{{ auth_error }}</div>{% endif %}
+            <div class="form-text">Значение auth_header из telemt.toml. Хранится в зашифрованном виде; после сохранения его нельзя посмотреть.</div>
+          </div>
+          <button class="btn btn-primary" type="submit"{% if node.has_api_auth %} data-confirm="Заменить ключ API сервера?"{% endif %}>{% if node.has_api_auth %}Заменить ключ{% else %}Сохранить ключ{% endif %}</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+
+<section class="card mb-4" aria-labelledby="entries-title" id="entry-points">
+  <div class="card-header cat-group-head">
+    <h2 class="h6 mb-0" id="entries-title">Точки входа</h2>
+    {% if not removed %}
+    <a class="btn btn-sm cat-btn-quiet ms-md-auto" href="/entry-points/new?node={{ node.id }}">Добавить</a>
+    {% endif %}
+  </div>
+  {% if entries %}
+  <div class="cat-table-wrap">
+    <table class="table table-hover align-middle cat-table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Название</th>
+          <th scope="col">Тип</th>
+          <th scope="col">Адрес</th>
+          <th scope="col">В ссылках</th>
+          <th scope="col"><span class="visually-hidden">Действия</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td class="cat-cell-title" data-label="Название"><div class="cat-title">{{ e.label }}</div></td>
+          <td data-label="Тип">{% if e.kind == "mirror" %}<span class="badge text-bg-info">Зеркало</span>{% else %}<span class="badge text-bg-primary">Прямая</span>{% endif %}</td>
+          <td data-label="Адрес"><div class="mono cat-host">{{ hostport(e.host, e.port) }}</div>
+            {% if e.effective_backend %}<div class="cat-sub mono" title="Куда зеркало подключается на сервере">→ {{ hostport(e.effective_backend[0], e.effective_backend[1]) }}</div>{% endif %}</td>
+          <td data-label="В ссылках">{{ yes_no(e.in_links) }}</td>
+          <td class="cat-cell-actions" data-label="">
+            <a class="btn btn-sm cat-btn-quiet" href="/entry-points/{{ e.id }}/edit">Изменить</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card-body text-body-secondary">
+    У сервера нет точек входа: пользователи не получат ссылок на него.
+    {% if not removed %}<a href="/entry-points/new?node={{ node.id }}">Добавить точку входа</a>.{% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{% if health %}
+{{ health_section(health, worker_alive) }}
+{{ availability_table(availability) }}
+{{ observe_section(report) }}
+{% endif %}
+{% endblock %}

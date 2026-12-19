@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pagination %}
+{% from "backups/_parts.html" import when %}
+{% block title %}Журнал аудита{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/system.css">
+{% endblock %}
+{% block content %}
+<h1 class="h3 mb-2">Журнал аудита</h1>
+<p class="text-body-secondary">
+  Все изменения и входы в панель, новые записи сверху. Журнал только для чтения: секреты в нём
+  всегда скрыты.
+</p>
+
+<form class="card card-body sys-filters mb-3" method="get" action="/audit" role="search">
+  <div>
+    <label class="form-label small mb-1" for="flt-actor">Кто</label>
+    <input class="form-control form-control-sm{% if errors.actor %} is-invalid{% endif %}" id="flt-actor" name="actor" type="text"
+           maxlength="100" value="{{ query.actor }}" placeholder="admin:1, cli" autocomplete="off">
+  </div>
+  <div>
+    <label class="form-label small mb-1" for="flt-action">Действие (начало)</label>
+    <input class="form-control form-control-sm{% if errors.action %} is-invalid{% endif %}" id="flt-action" name="action" type="text"
+           maxlength="100" value="{{ query.action }}" placeholder="user, auth.login" list="audit-actions" autocomplete="off">
+    <datalist id="audit-actions">
+      {% for prefix in action_prefixes %}
+      <option value="{{ prefix }}">
+      {% endfor %}
+    </datalist>
+  </div>
+  <div>
+    <label class="form-label small mb-1" for="flt-entity-type">Объект</label>
+    <select class="form-select form-select-sm{% if errors.entity_type %} is-invalid{% endif %}" id="flt-entity-type" name="entity_type">
+      {% for value, label in entity_options %}
+      <option value="{{ value }}"{% if value == query.entity_type %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.entity_type %}<div class="invalid-feedback d-block">{{ errors.entity_type }}</div>{% endif %}
+  </div>
+  <div>
+    <label class="form-label small mb-1" for="flt-entity-id">Номер объекта</label>
+    <input class="form-control form-control-sm{% if errors.entity_id %} is-invalid{% endif %}" id="flt-entity-id" name="entity_id" type="text"
+           inputmode="numeric" maxlength="18" value="{{ query.entity_id }}" placeholder="12" autocomplete="off">
+    {% if errors.entity_id %}<div class="invalid-feedback d-block">{{ errors.entity_id }}</div>{% endif %}
+  </div>
+  <div>
+    <label class="form-label small mb-1" for="flt-from">С даты (МСК)</label>
+    <input class="form-control form-control-sm{% if errors.date_from %} is-invalid{% endif %}" id="flt-from" name="date_from" type="date"
+           value="{{ "" if errors.date_from else query.date_from }}" min="2000-01-01" max="2100-12-31">
+    {% if errors.date_from %}<div class="invalid-feedback d-block">{{ errors.date_from }}</div>{% endif %}
+  </div>
+  <div>
+    <label class="form-label small mb-1" for="flt-to">По дату (МСК)</label>
+    <input class="form-control form-control-sm{% if errors.date_to %} is-invalid{% endif %}" id="flt-to" name="date_to" type="date"
+           value="{{ "" if errors.date_to else query.date_to }}" min="2000-01-01" max="2100-12-31">
+    {% if errors.date_to %}<div class="invalid-feedback d-block">{{ errors.date_to }}</div>{% endif %}
+  </div>
+  <div class="sys-filter-wide">
+    <label class="form-label small mb-1" for="flt-q">Текст в описании</label>
+    <input class="form-control form-control-sm" id="flt-q" name="q" type="search" maxlength="100"
+           value="{{ query.q }}" placeholder="Часть описания записи" autocomplete="off">
+  </div>
+  <div class="sys-filter-actions">
+    <button class="btn btn-primary btn-sm" type="submit">Применить</button>
+    {% if query.filtered %}
+    <a class="btn btn-sm sys-quiet-btn" href="/audit">Сбросить</a>
+    {% endif %}
+  </div>
+</form>
+
+{% if errors %}
+<div class="alert alert-danger" role="alert">
+  Фильтры заданы неверно, записи не показаны. Исправьте отмеченные поля и повторите.
+</div>
+{% elif items %}
+<p class="text-body-secondary small mb-2">
+  Найдено: {{ total_text }}. Показаны {{ first_text }}–{{ last_text }}.
+</p>
+<div class="sys-table-wrap">
+  <table class="table table-hover sys-table sys-table-dense sys-table-top">
+    <thead>
+      <tr>
+        <th scope="col">Время (МСК)</th>
+        <th scope="col">Кто</th>
+        <th scope="col">Действие</th>
+        <th scope="col">Объект</th>
+        <th scope="col">Описание</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr id="audit-{{ item.id }}">
+        <td class="sys-cell-title" data-label="Время">{{ when(item.at) }}</td>
+        <td data-label="Кто" class="sys-cell-actor">
+          <div>
+            <span class="mono">{{ item.actor }}</span>
+            {% if item.ip %}<div class="sys-sub mono">{{ item.ip }}</div>{% endif %}
+          </div>
+        </td>
+        <td data-label="Действие"><code class="sys-action">{% for part in item.action_parts %}{{ part }}{% if not loop.last %}<wbr>{% endif %}{% endfor %}</code></td>
+        <td data-label="Объект" class="sys-cell-entity">
+          {% if item.entity_label %}
+            {% if item.entity_href %}
+            <a href="{{ item.entity_href }}">{{ item.entity_label }}{% if item.entity_id %} №{{ item.entity_id }}{% endif %}</a>
+            {% else %}
+            {{ item.entity_label }}{% if item.entity_id %} №{{ item.entity_id }}{% endif %}
+            {% endif %}
+          {% else %}
+          <span class="sys-muted">—</span>
+          {% endif %}
+        </td>
+        <td data-label="Описание" class="sys-cell-summary sys-cell-text">
+          {% if item.summary %}{{ item.summary }}{% else %}<span class="sys-muted">—</span>{% endif %}
+          {% if item.diff_text %}
+          <details class="sys-diff-details">
+            <summary>Изменения</summary>
+            <pre class="sys-diff">{{ item.diff_text }}</pre>
+            {% if item.diff_cut %}
+            <div class="sys-sub">Показаны первые {{ max_diff_chars }} символов.</div>
+            {% endif %}
+            {% if item.request_id %}
+            <div class="sys-sub">Запрос: <span class="mono">{{ item.request_id }}</span></div>
+            {% endif %}
+          </details>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="mt-3">
+  {{ pagination(request, page, pages) }}
+</div>
+{% elif query.filtered %}
+<div class="sys-empty">
+  <p class="mb-2">По вашему запросу записей не найдено.</p>
+  <a class="btn btn-sm sys-quiet-btn" href="/audit">Сбросить фильтры</a>
+</div>
+{% else %}
+<div class="sys-empty">Журнал пока пуст.</div>
+{% endif %}
+{% endblock %}

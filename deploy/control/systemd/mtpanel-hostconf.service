@@ -1,0 +1,54 @@
+# telemt-panel daily host configuration backup (design 1.2, 13.1): tar of
+# /etc/amnezia/amneziawg, /etc/mtpanel (without master.key) and /etc/caddy -> zstd -> age(pub)
+# -> backups/. Runs as root because the AmneziaWG config holds the hub's private key.
+#
+# Deviations from the shared list (each one is the minimum this job needs):
+# - CapabilityBoundingSet=CAP_DAC_OVERRIDE instead of an empty set: root must write into the
+#   backups directory, which is owned by mtpanel (mode 2750) and not writable by root otherwise.
+# - Oneshot, so Restart= is not set (systemd refuses Restart=always for Type=oneshot).
+
+[Unit]
+Description=telemt-panel host configuration backup (age-encrypted)
+Documentation=https://github.com/levtmn/telemt-panel
+StartLimitIntervalSec=0
+OnFailure=mtpanel-notify-failure@%n.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+Environment=MTPANEL_CONFIG=/etc/mtpanel/mtpanel.toml
+ExecStart=/opt/mtpanel/current/deploy/control/hostconf.sh
+ReadWritePaths=/var/lib/mtpanel/backups
+# Only web and worker may hold the master key (design 1.2, 11.5). The file is root:0400, which
+# a root unit could still read, so it is hidden from every other unit at the mount level too.
+InaccessiblePaths=-/etc/mtpanel/master.key
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=256M
+
+# Shared hardening list (design 1.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0027
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+
+# Extra hardening that is compatible with every mtpanel unit
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
